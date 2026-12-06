@@ -23,8 +23,14 @@ FILES_DIR=files
 ENV
 chmod 600 .env
 echo "=== Установка (1–2 минуты) ==="
+# Без вопросов во время установки (иначе apt может молча ждать ответа)
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+# Если система сама ставит обновления — ждём, пока закончит
+while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1; do
+  echo "   Ждём, пока система закончит свои обновления..."; sleep 5
+done
 apt-get update -qq
-apt-get install -y -qq python3 python3-venv python3-pip > /dev/null
+apt-get install -y -qq python3 python3-venv python3-pip psmisc
 python3 -m venv venv
 venv/bin/pip install -q --upgrade pip
 venv/bin/pip install -q -r requirements.txt
