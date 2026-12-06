@@ -45,7 +45,8 @@ venv/bin/pip install -q -r requirements.txt
 PANEL_URL="$(old PANEL_URL)"
 IP="$(curl -4 -s --max-time 10 https://api.ipify.org || true)"
 [ -z "$IP" ] && IP="$(hostname -I | awk '{print $1}')"
-DOMAIN="${IP//./-}.sslip.io"
+# Отдельный поддомен: основной адрес сервера может быть занят другим проектом (nozim-perevod)
+DOMAIN="autopark.${IP//./-}.sslip.io"
 
 port_owner() { ss -ltnpH "( sport = :$1 )" 2>/dev/null | grep -o 'users:(("[^"]*' | head -1 | cut -d'"' -f2; }
 P80="$(port_owner 80)"; P443="$(port_owner 443)"
@@ -56,6 +57,8 @@ if { [ -z "$P80" ] || [ "$P80" = "caddy" ]; } && { [ -z "$P443" ] || [ "$P443" =
   if [ ! -f "$CF" ] || grep -q "root \* /usr/share/caddy" "$CF"; then
     : > "$CF"   # стандартный файл-заглушку заменяем
   fi
+  # Убираем блок автопарка от прошлых установок (мог быть с другим адресом)
+  sed -i '/^# Приложение автопарка$/,/^}$/d' "$CF"
   if ! grep -q "$DOMAIN" "$CF"; then
     cat >> "$CF" <<CADDY
 
