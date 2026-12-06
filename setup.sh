@@ -23,6 +23,12 @@ FILES_DIR=files
 ENV
 chmod 600 .env
 echo "=== Установка (1–2 минуты) ==="
+# На сервере 1 ГБ памяти: добавляем файл подкачки 1 ГБ, чтобы установка не подвисала
+if [ "$(swapon --show | wc -l)" -eq 0 ]; then
+  echo "   Добавляю файл подкачки (swap) 1 ГБ..."
+  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
 # Без вопросов во время установки (иначе apt может молча ждать ответа)
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 # Если система сама ставит обновления — ждём, пока закончит
