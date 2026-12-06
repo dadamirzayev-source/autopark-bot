@@ -16,6 +16,7 @@ from client import build_router as build_client_router
 from client.reminders import client_scheduler
 from config import ADMIN_IDS, BOT_TOKEN, FILES_DIR
 from db import init_db
+from web.server import start_web
 
 
 async def main():
@@ -48,6 +49,7 @@ async def main():
             dp.start_polling(bot, handle_signals=False),
             admin_scheduler(bot),
             client_scheduler(bot),
+            start_web(bot),
         )
     finally:
         await bot.session.close()

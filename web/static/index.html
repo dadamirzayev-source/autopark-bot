@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>Автопарк</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png">
+<style>
+:root{
+  --bg:#f3f4f6;--card:#fff;--text:#111827;--muted:#6b7280;--line:#e5e7eb;
+  --accent:#f59e0b;--accent-d:#b45309;--dark:#111827;
+  --green:#059669;--green-bg:#d1fae5;--blue:#2563eb;--blue-bg:#dbeafe;
+  --red:#dc2626;--red-bg:#fee2e2;--amber-bg:#fef3c7;--gray-bg:#f3f4f6;
+  --r:14px;--tab:64px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--blue);text-decoration:none}
+.hidden{display:none!important}
+
+/* шапка */
+header{position:sticky;top:0;z-index:5;background:var(--dark);color:#fff;padding:12px 16px calc(12px);
+  padding-top:calc(12px + env(safe-area-inset-top));display:flex;align-items:center;gap:10px}
+header h1{font-size:18px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .icon-btn{background:none;border:0;color:#fff;font-size:20px;padding:4px 8px;cursor:pointer}
+main{padding:12px 12px calc(var(--tab) + 24px + env(safe-area-inset-bottom))}
+
+/* нижнее меню */
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;height:calc(var(--tab) + env(safe-area-inset-bottom));
+  padding-bottom:env(safe-area-inset-bottom);background:#fff;border-top:1px solid var(--line);display:flex}
+nav.tabs button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;font-size:11px;color:var(--muted);cursor:pointer}
+nav.tabs button .i{font-size:22px;line-height:1}
+nav.tabs button.on{color:var(--accent-d);font-weight:600}
+nav.tabs .badge{position:absolute;margin-left:22px;margin-top:-26px;background:var(--red);color:#fff;border-radius:9px;
+  font-size:10px;padding:1px 5px;font-weight:700}
+
+/* карточки */
+.card{background:var(--card);border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.card h3{font-size:16px;margin:0 0 6px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--gray-bg);border-radius:12px;padding:10px;text-align:center}
+.stat b{display:block;font-size:22px}
+.stat span{font-size:12px;color:var(--muted)}
+.big-money{font-size:24px;font-weight:700}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0}
+.row span:first-child{color:var(--muted)}
+.row b{text-align:right}
+.sep{border-top:1px solid var(--line);margin:8px 0}
+
+/* списки */
+.list{background:var(--card);border-radius:var(--r);overflow:hidden;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.item{display:flex;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.item:last-child{border-bottom:0}
+.item:active{background:var(--gray-bg)}
+.item .main{flex:1;min-width:0}
+.item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .s{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .r{text-align:right;font-size:13px;white-space:nowrap}
+.thumb{width:56px;height:42px;border-radius:8px;object-fit:cover;background:var(--gray-bg);flex:none;display:flex;align-items:center;justify-content:center;font-size:20px}
+.group-title{font-size:13px;color:var(--muted);font-weight:600;margin:14px 4px 6px;text-transform:uppercase}
+.empty{text-align:center;color:var(--muted);padding:28px 10px}
+
+/* метки */
+.tag{display:inline-block;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:600;white-space:nowrap}
+.t-pending{background:var(--amber-bg);color:var(--accent-d)}
+.t-confirmed{background:var(--blue-bg);color:var(--blue)}
+.t-active{background:var(--green-bg);color:var(--green)}
+.t-completed,.t-cancelled,.t-rejected{background:var(--gray-bg);color:var(--muted)}
+.t-free{background:var(--green-bg);color:var(--green)}
+.t-rented{background:var(--blue-bg);color:var(--blue)}
+.t-repair{background:var(--amber-bg);color:var(--accent-d)}
+.t-red{background:var(--red-bg);color:var(--red)}
+.red{color:var(--red)} .green{color:var(--green)} .muted{color:var(--muted)}
+
+/* фильтры */
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1px solid var(--line);background:#fff;border-radius:20px;padding:7px 14px;font-size:14px;cursor:pointer}
+.chip.on{background:var(--dark);color:#fff;border-color:var(--dark)}
+
+/* кнопки */
+.btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;border:0;border-radius:12px;padding:13px;
+  font-weight:600;font-size:15px;cursor:pointer;background:var(--gray-bg);margin-bottom:8px}
+.btn.primary{background:var(--accent);color:#111}
+.btn.dark{background:var(--dark);color:#fff}
+.btn.green{background:var(--green);color:#fff}
+.btn.red{background:var(--red-bg);color:var(--red)}
+.btn:disabled{opacity:.5}
+.btns2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btns2 .btn{margin-bottom:0}
+.fab{position:fixed;right:16px;bottom:calc(var(--tab) + 16px + env(safe-area-inset-bottom));z-index:5;border:0;
+  background:var(--accent);color:#111;font-weight:700;border-radius:28px;padding:14px 20px;box-shadow:0 4px 12px rgba(0,0,0,.2);cursor:pointer}
+
+/* формы */
+label.f{display:block;margin-bottom:12px}
+label.f span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+input.in,select.in,textarea.in{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:#fff}
+textarea.in{min-height:70px;resize:vertical}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;min-width:64px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 6px;cursor:pointer}
+.seg button.on{background:var(--dark);color:#fff;border-color:var(--dark)}
+.search{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:10px;background:#fff}
+
+/* окна */
+.sheet{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto;animation:up .18s ease-out}
+.sheet header{background:#fff;color:var(--text);border-bottom:1px solid var(--line)}
+.sheet header .icon-btn{color:var(--text)}
+.sheet .body{padding:12px 12px calc(40px + env(safe-area-inset-bottom))}
+@keyframes up{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}
+.photo{width:100%;max-height:260px;object-fit:cover;border-radius:var(--r);background:#e5e7eb;display:block}
+.photo-ph{height:150px;border-radius:var(--r);background:#e5e7eb;display:flex;align-items:center;justify-content:center;color:var(--muted);flex-direction:column;gap:4px}
+.gallery{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.gallery img{width:72px;height:72px;object-fit:cover;border-radius:8px;cursor:pointer}
+.viewer{position:fixed;inset:0;z-index:40;background:#000;display:flex;align-items:center;justify-content:center}
+.viewer img{max-width:100%;max-height:100%}
+.viewer button{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:20px;padding:8px 14px;font-size:16px}
+
+/* уведомления и диалоги */
+#toast{position:fixed;left:16px;right:16px;bottom:calc(var(--tab) + 20px + env(safe-area-inset-bottom));z-index:50;
+  background:var(--dark);color:#fff;border-radius:12px;padding:12px 14px;text-align:center;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#toast.err{background:var(--red)}
+.dialog-bg{position:fixed;inset:0;z-index:45;background:rgba(0,0,0,.45);display:flex;align-items:flex-end}
+.dialog{background:#fff;width:100%;border-radius:18px 18px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom))}
+.dialog p{margin:0 0 16px;font-size:16px}
+.loader{display:flex;justify-content:center;padding:40px}
+.spin{width:28px;height:28px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* вход */
+.login{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;background:var(--dark);color:#fff}
+.login .logo{font-size:64px;margin-bottom:8px}
+.login h1{margin:0 0 6px;font-size:26px}
+.login p{color:#d1d5db;max-width:320px}
+.login .btn{max-width:320px;margin-top:16px}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+table.t td,table.t th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right}
+table.t td:first-child,table.t th:first-child{text-align:left}
+table.t th{color:var(--muted);font-weight:600;font-size:12px}
+</style>
+</head>
+<body>
+
+<div id="login" class="login hidden"></div>
+
+<div id="app" class="hidden">
+  <header>
+    <h1 id="title">Автопарк</h1>
+    <button class="icon-btn" id="refresh" title="Обновить">⟳</button>
+  </header>
+  <main id="main"></main>
+  <nav class="tabs" id="tabs">
+    <button data-tab="today"><span class="i">🏠</span>Сегодня</button>
+    <button data-tab="bookings"><span class="i">📋</span>Брони<span class="badge hidden" id="badge"></span></button>
+    <button data-tab="cars"><span class="i">🚗</span>Машины</button>
+    <button data-tab="finance"><span class="i">💰</span>Финансы</button>
+    <button data-tab="clients"><span class="i">👥</span>Клиенты</button>
+  </nav>
+</div>
+
+<div id="sheets"></div>
+<div id="toast" class="hidden"></div>
+
+<script>
+"use strict";
+/* ============ помощники ============ */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => (Math.round(Number(n) || 0)).toLocaleString("ru-RU").replace(/ /g, " ") + " сум";
+const d = iso => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "—";
+const dm = iso => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) : "";
+const fileUrl = p => "/api/file?p=" + encodeURIComponent(p);
+let META = null;
+
+class AuthError extends Error {}
+
+async function api(path, opts = {}) {
+  const o = { credentials: "same-origin", headers: {}, ...opts };
+  if (o.method === "POST") o.headers["X-Requested-With"] = "autopark";
+  if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers["Content-Type"] = "application/json"; delete o.json; }
+  let r;
+  try { r = await fetch(path, o); }
+  catch (e) { throw new Error("Нет связи с сервером. Проверьте интернет."); }
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  if (r.status === 401 && data.auth) { showLogin(); throw new AuthError("auth"); }
+  if (!r.ok) throw new Error(data.error || "Ошибка " + r.status);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = err ? "err" : ""; clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.className = "hidden", err ? 4500 : 2500);
+}
+function fail(e) { if (!(e instanceof AuthError)) toast(e.message || String(e), true); }
+
+function confirmBox(text, okText = "Да", danger = false) {
+  return new Promise(res => {
+    const bg = document.createElement("div");
+    bg.className = "dialog-bg";
+    bg.innerHTML = `<div class="dialog"><p>${esc(text)}</p><div class="btns2">
+      <button class="btn" data-a="no">Отмена</button>
+      <button class="btn ${danger ? "red" : "primary"}" data-a="ok">${esc(okText)}</button></div></div>`;
+    bg.onclick = e => {
+      const a = e.target.dataset.a;
+      if (a || e.target === bg) { bg.remove(); res(a === "ok"); }
+    };
+    document.body.appendChild(bg);
+  });
+}
+
+function loader() { return `<div class="loader"><div class="spin"></div></div>`; }
+
+function statusTag(b) {
+  if (b.overdue_days) return `<span class="tag t-red">Просрочка ${b.overdue_days} дн.</span>`;
+  return `<span class="tag t-${b.status}">${esc(b.status_text.replace(/^\S+\s/, ""))}</span>`;
+}
+
+function bookingItem(b) {
+  const right = b.debt > 0 && ["active", "completed"].includes(b.status)
+    ? `<div class="red">долг ${money(b.debt)}</div>` : `<div>${money(b.total)}</div>`;
+  return `<div class="item" data-booking="${b.id}">
+    <div class="main"><div class="t">${esc(b.car_name)} · ${esc(b.client_name)}</div>
+    <div class="s">#${b.id} · ${dm(b.start_date)}–${dm(b.end_date)} · ${b.days} сут.</div></div>
+    <div class="r">${statusTag(b)}${right}</div></div>`;
+}
+
+function carStatusTag(c) { return `<span class="tag t-${c.status}">${esc(c.status_text.replace(/^\S+\s/, ""))}</span>`; }
+
+/* клики по элементам списков */
+document.addEventListener("click", e => {
+  const bk = e.target.closest("[data-booking]");
+  if (bk) return openBooking(+bk.dataset.booking);
+  const car = e.target.closest("[data-car]");
+  if (car) return openCar(+car.dataset.car);
+  const cl = e.target.closest("[data-client]");
+  if (cl) return openClient(+cl.dataset.client);
+  const img = e.target.closest("[data-view]");
+  if (img) return viewImage(img.dataset.view);
+});
+
+/* ============ вход ============ */
+let pollTimer;
+async function showLogin(state = "none") {
+  $("#app").classList.add("hidden");
+  $("#sheets").innerHTML = "";
+  const el = $("#login");
+  el.classList.remove("hidden");
+  clearInterval(pollTimer);
+  if (state === "pending") {
+    el.innerHTML = `<div class="logo">📲</div><h1>Подтвердите вход</h1>
+      <p>Откройте Telegram — бот прислал запрос. Нажмите <b>«✅ Разрешить»</b>.</p>
+      <div class="loader"><div class="spin"></div></div>
+      <button class="btn" id="cancelLogin">Отмена</button>`;
+    $("#cancelLogin").onclick = async () => { await api("/api/logout", {method: "POST"}).catch(() => {}); showLogin(); };
+    pollTimer = setInterval(async () => {
+      try {
+        const s = await api("/api/session");
+        if (s.state === "ok") { clearInterval(pollTimer); start(); }
+        else if (s.state !== "pending") { clearInterval(pollTimer); showLogin(s.state); }
+      } catch (e) {}
+    }, 2000);
+    return;
+  }
+  el.innerHTML = `<div class="logo">🚗</div><h1>Автопарк</h1>
+    <p>${state === "denied" ? "⛔ Вход запрещён." : "Управление автопарком: брони, машины, деньги."}</p>
+    <p>Нажмите «Войти» — в Telegram придёт запрос на подтверждение.</p>
+    <button class="btn primary" id="doLogin">Войти</button>
+    ${window.Android ? `<button class="btn" style="background:#374151;color:#fff" onclick="Android.changeUrl()">Сменить адрес сервера</button>` : ""}`;
+  $("#doLogin").onclick = async () => {
+    try { await api("/api/login", {method: "POST"}); showLogin("pending"); } catch (e) { fail(e); }
+  };
+}
+
+async function start() {
+  $("#login").classList.add("hidden");
+  $("#app").classList.remove("hidden");
+  try { META = await api("/api/meta"); } catch (e) { return fail(e); }
+  showTab(currentTab);
+}
+
+/* ============ вкладки ============ */
+let currentTab = "today";
+const TITLES = {today: "Сегодня", bookings: "Брони", cars: "Машины", finance: "Финансы", clients: "Клиенты"};
+const RENDER = {};
+$("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); };
+$("#refresh").onclick = () => showTab(currentTab);
+
+function showTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  $("#title").textContent = TITLES[tab];
+  document.querySelectorAll(".fab").forEach(f => f.remove());
+  $("#main").innerHTML = loader();
+  window.scrollTo(0, 0);
+  RENDER[tab]().catch(fail);
+}
+function refreshTab() { if (!$("#app").classList.contains("hidden")) RENDER[currentTab]().catch(fail); }
+
+function setBadge(n) { const b = $("#badge"); b.textContent = n; b.classList.toggle("hidden", !n); }
+
+function fab(text, fn) {
+  const b = document.createElement("button");
+  b.className = "fab"; b.textContent = text; b.onclick = fn;
+  document.body.appendChild(b);
+}
+
+/* ---------- Сегодня ---------- */
+RENDER.today = async () => {
+  const x = await api("/api/dashboard");
+  setBadge(x.pending);
+  const list = (items, empty) => items.length ? `<div class="list">${items.map(bookingItem).join("")}</div>` : `<div class="empty">${empty}</div>`;
+  $("#main").innerHTML = `
+    <div class="card"><h2>Машины</h2><div class="stats">
+      <div class="stat"><b class="green">${x.fleet.free}</b><span>Свободны</span></div>
+      <div class="stat"><b style="color:var(--blue)">${x.fleet.rented}</b><span>В аренде</span></div>
+      <div class="stat"><b style="color:var(--accent-d)">${x.fleet.repair}</b><span>Ремонт</span></div></div></div>
+    ${x.pending ? `<button class="btn primary" id="goNew">🆕 Новые заявки: ${x.pending}</button>` : ""}
+    ${x.overdue.length ? `<div class="group-title red">⏰ Просрочки возврата</div>${list(x.overdue, "")}` : ""}
+    <div class="group-title">⬆️ Выдать сегодня</div>${list(x.give, "Сегодня выдач нет")}
+    <div class="group-title">⬇️ Принять сегодня</div>${list(x.take, "Сегодня возвратов нет")}
+    <div class="card"><h2>Деньги</h2>
+      <div class="row"><span>Получено сегодня</span><b>${money(x.income_today)}</b></div>
+      <div class="row"><span>Доход с начала месяца</span><b>${money(x.month.income)}</b></div>
+      <div class="row"><span>Расходы с начала месяца</span><b>${money(x.month.expenses)}</b></div>
+      <div class="row"><span>Прибыль месяца</span><b class="${x.month.profit < 0 ? "red" : "green"}">${money(x.month.profit)}</b></div>
+      ${x.debtors ? `<div class="sep"></div><div class="row"><span>Должники: ${x.debtors}</span><b class="red">${money(x.debt_total)}</b></div>` : ""}
+    </div>
+    ${x.docs.length ? `<div class="card"><h2>Документы и ТО</h2>${x.docs.map(w =>
+      `<div class="item" style="padding:8px 0" data-car="${w.car_id}"><div class="main"><div class="t">${esc(w.car)}</div><div class="s" style="white-space:normal">${esc(w.text)}</div></div></div>`).join("")}</div>` : ""}
+    <button class="btn" id="logout" style="margin-top:20px">Выйти из приложения</button>`;
+  const g = $("#goNew");
+  if (g) g.onclick = () => { bookingView = "new"; showTab("bookings"); };
+  $("#logout").onclick = async () => {
+    if (await confirmBox("Выйти из приложения? Для входа снова понадобится подтверждение в Telegram.", "Выйти", true)) {
+      await api("/api/logout", {method: "POST"}).catch(() => {}); showLogin();
+    }
+  };
+};
+
+/* ---------- Брони ---------- */
+let bookingView = "new";
+const BVIEWS = [["new", "Новые"], ["today", "Сегодня"], ["tomorrow", "Завтра"], ["active", "В аренде"],
+  ["upcoming", "Предстоящие"], ["overdue", "Просрочки"], ["all", "Все"]];
+RENDER.bookings = async () => {
+  const x = await api("/api/bookings?view=" + bookingView);
+  const chips = `<div class="chips">${BVIEWS.map(([k, t]) => `<button class="chip ${k === bookingView ? "on" : ""}" data-v="${k}">${t}</button>`).join("")}</div>`;
+  const total = x.groups.reduce((a, g) => a + g.items.length, 0);
+  const groups = x.groups.map(g => (g.title ? `<div class="group-title">${esc(g.title)} · ${g.items.length}</div>` : "") +
+    (g.items.length ? `<div class="list">${g.items.map(bookingItem).join("")}</div>` : (g.title ? `<div class="empty">Нет</div>` : ""))).join("");
+  $("#main").innerHTML = chips + (total ? groups : `<div class="empty">Ничего нет 👌</div>`);
+  $("#main .chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { bookingView = c.dataset.v; showTab("bookings"); } };
+  const chip = $("#main .chip.on"); if (chip) chip.scrollIntoView({inline: "center", block: "nearest"});
+  fab("+ Новая бронь", newBookingForm);
+};
+
+/* ---------- Машины ---------- */
+RENDER.cars = async () => {
+  const x = await api("/api/cars");
+  $("#main").innerHTML = x.items.length ? `<div class="list">${x.items.map(c => `
+    <div class="item" data-car="${c.id}">
+      ${c.photo ? `<img class="thumb" src="${fileUrl(c.photo)}&v=${Date.now() % 1e6}" alt="">` : `<div class="thumb">🚗</div>`}
+      <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.plate)} · ${money(c.price)}/сут${c.warnings.length ? " · ⚠️" : ""}</div></div>
+      <div class="r">${carStatusTag(c)}</div></div>`).join("")}</div>` : `<div class="empty">Машин пока нет. Добавьте первую.</div>`;
+  fab("+ Машина", () => carForm(null));
+};
+
+/* ---------- Финансы ---------- */
+let finPeriod = "month";
+const PERIODS = [["today", "Сегодня"], ["week", "7 дней"], ["month", "Месяц"], ["prev_month", "Прошлый месяц"], ["year", "Год"]];
+RENDER.finance = async () => {
+  const x = await api("/api/finance?period=" + finPeriod);
+  const carsRows = x.by_car.filter(r => r.income || r.expenses);
+  $("#main").innerHTML = `
+    <div class="chips">${PERIODS.map(([k, t]) => `<button class="chip ${k === finPeriod ? "on" : ""}" data-p="${k}">${t}</button>`).join("")}</div>
+    <div class="card"><h2>${d(x.start)} — ${d(x.end)}</h2>
+      <div class="row"><span>Доход от аренды</span><b>${money(x.income)}</b></div>
+      <div class="row"><span>&nbsp;&nbsp;наличные</span><span>${money(x.cash)}</span></div>
+      <div class="row"><span>&nbsp;&nbsp;карта</span><span>${money(x.card)}</span></div>
+      <div class="row"><span>Расходы</span><b>${money(x.expenses)}</b></div>
+      <div class="sep"></div>
+      <div class="row"><span>Прибыль</span><b class="big-money ${x.profit < 0 ? "red" : "green"}">${money(x.profit)}</b></div></div>
+    ${carsRows.length || x.general_expenses ? `<div class="card"><h2>По машинам</h2><table class="t">
+      <tr><th>Машина</th><th>Доход</th><th>Расход</th><th>Прибыль</th></tr>
+      ${carsRows.map(r => `<tr data-car="${r.id}"><td>${esc(r.name)}</td><td>${num(r.income)}</td><td>${num(r.expenses)}</td>
+        <td class="${r.profit < 0 ? "red" : ""}">${num(r.profit)}</td></tr>`).join("")}
+      ${x.general_expenses ? `<tr><td class="muted">Общие расходы</td><td></td><td>${num(x.general_expenses)}</td><td class="red">−${num(x.general_expenses)}</td></tr>` : ""}
+    </table></div>` : ""}
+    ${x.by_category.length ? `<div class="card"><h2>Расходы по видам</h2>${x.by_category.map(c =>
+      `<div class="row"><span>${esc(c.category)}</span><b>${money(c.total)}</b></div>`).join("")}</div>` : ""}
+    <div class="group-title">Расходы · ${x.expenses_list.length}</div>
+    ${x.expenses_list.length ? `<div class="list">${x.expenses_list.map(expenseItem).join("")}</div>` : `<div class="empty">Расходов за период нет</div>`}
+    <div class="group-title">❗ Должники · ${money(x.debtors.reduce((a, b) => a + b.debt, 0))}</div>
+    ${x.debtors.length ? `<div class="list">${x.debtors.map(bookingItem).join("")}</div>` : `<div class="empty">Должников нет 👌</div>`}
+    <div class="group-title">🔒 Залоги на руках · ${money(x.deposits_total)}</div>
+    ${x.deposits.length ? `<div class="list">${x.deposits.map(b => bookingItem(b).replace(`<div>${money(b.total)}</div>`, `<div>${money(b.deposit_held)}</div>`)).join("")}</div>` : `<div class="empty">Залогов нет</div>`}`;
+  $("#main .chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { finPeriod = c.dataset.p; showTab("finance"); } };
+  $("#main").querySelectorAll("[data-exp]").forEach(el => el.onclick = async ev => {
+    ev.stopPropagation();
+    if (await confirmBox("Удалить этот расход?", "Удалить", true)) {
+      try { await api(`/api/expenses/${el.dataset.exp}/delete`, {method: "POST"}); toast("Удалено"); refreshTab(); } catch (e) { fail(e); }
+    }
+  });
+  fab("+ Расход", () => expenseForm(null));
+};
+const num = n => (Math.round(Number(n) || 0)).toLocaleString("ru-RU").replace(/ /g, " ");
+function expenseItem(e) {
+  return `<div class="item"><div class="main"><div class="t">${esc(e.category)} · ${money(e.amount)}</div>
+    <div class="s">${d(e.date)}${e.car_name ? " · " + esc(e.car_name) : " · общий"}${e.note ? " · " + esc(e.note) : ""}</div></div>
+    <button class="chip" data-exp="${e.id}">✕</button></div>`;
+}
+
+/* ---------- Клиенты ---------- */
+let clientQuery = "", clientOnly = "";
+RENDER.clients = async () => {
+  $("#main").innerHTML = `<input class="search" id="cq" placeholder="🔍 Имя или телефон" value="${esc(clientQuery)}">
+    <div class="chips"><button class="chip ${clientOnly ? "" : "on"}" data-o="">Все</button>
+    <button class="chip ${clientOnly === "black" ? "on" : ""}" data-o="black">⛔ Чёрный список</button></div>
+    <div id="clist">${loader()}</div>`;
+  let t;
+  $("#cq").oninput = e => { clearTimeout(t); clientQuery = e.target.value; t = setTimeout(loadClients, 300); };
+  $("#main .chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { clientOnly = c.dataset.o; showTab("clients"); } };
+  await loadClients();
+};
+async function loadClients() {
+  const x = await api(`/api/clients?q=${encodeURIComponent(clientQuery)}&only=${clientOnly}`);
+  $("#clist").innerHTML = x.items.length ? `<div class="list">${x.items.map(c => `
+    <div class="item" data-client="${c.id}"><div class="thumb">${c.blacklisted ? "⛔" : "👤"}</div>
+    <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.phone || "без телефона")}${c.has_tg ? " · Telegram" : ""}</div></div></div>`).join("")}</div>`
+    : `<div class="empty">Никого не нашли</div>`;
+}
+
+/* ============ окна (поверх вкладок) ============ */
+const stack = [];
+function openSheet(title, html, onBack) {
+  const el = document.createElement("div");
+  el.className = "sheet";
+  el.innerHTML = `<header><button class="icon-btn back">←</button><h1>${esc(title)}</h1></header><div class="body">${html}</div>`;
+  $("#sheets").appendChild(el);
+  stack.push({el, onBack});
+  history.pushState({sheet: stack.length}, "");
+  $(".back", el).onclick = () => history.back();
+  return $(".body", el);
+}
+function closeTop(refresh = true) {
+  const s = stack.pop();
+  if (!s) return;
+  s.el.remove();
+  if (s.onBack) s.onBack();
+  if (refresh && !stack.length) refreshTab();
+}
+let popResolve = null;
+window.addEventListener("popstate", () => {
+  const v = $(".viewer");
+  if (v) v.remove();
+  else closeTop();
+  if (popResolve) { const r = popResolve; popResolve = null; r(); }
+});
+function closeSheet() { return new Promise(r => { popResolve = r; history.back(); }); }
+
+function viewImage(src) {
+  const v = document.createElement("div");
+  v.className = "viewer";
+  v.innerHTML = `<img src="${esc(src)}" alt=""><button>✕</button>`;
+  v.onclick = () => history.back();
+  document.body.appendChild(v);
+  history.pushState({viewer: 1}, "");
+}
+
+/* ---------- Бронь ---------- */
+async function openBooking(id) {
+  const body = openSheet("Бронь #" + id, loader());
+  try { renderBooking(body, await api("/api/bookings/" + id)); } catch (e) { fail(e); }
+}
+
+function renderBooking(body, b) {
+  const tel = b.phone ? `tel:${b.phone.replace(/[^\d+]/g, "")}` : "";
+  const st = b.status;
+  const acts = [];
+  if (st === "pending") acts.push(`<div class="btns2" style="margin-bottom:8px"><button class="btn green" data-a="accept">✅ Принять</button><button class="btn red" data-a="reject">❌ Отклонить</button></div>`);
+  if (st === "confirmed") acts.push(`<button class="btn dark" data-a="issue">🔑 Выдать машину</button>`);
+  if (st === "active") acts.push(`<button class="btn dark" data-a="return">🏁 Принять машину обратно</button>`);
+  if (["confirmed", "active", "completed"].includes(st) && b.debt > 0) acts.push(`<button class="btn primary" data-a="pay">💵 Записать оплату</button>`);
+  if (["confirmed", "active"].includes(st) && b.deposit_status === "none" && b.deposit > 0) acts.push(`<button class="btn" data-a="deposit_in">🔒 Залог принят</button>`);
+  if (b.deposit_held > 0 && ["active", "completed", "cancelled"].includes(st)) acts.push(`<button class="btn" data-a="deposit_out">↩️ Вернуть залог ${money(b.deposit_held)}</button>`);
+  if (["pending", "confirmed"].includes(st)) acts.push(`<button class="btn red" data-a="cancel">🚫 Отменить бронь</button>`);
+
+  const actHtml = b.acts.map(a => `<div class="card"><h3>${a.kind === "issue" ? "🔑 Акт выдачи" : "🏁 Акт приёма"}</h3>
+    <div class="s muted">${d(a.created_at)} ${a.created_at.slice(11, 16)}</div>
+    ${a.mileage != null ? `<div class="row"><span>Пробег</span><b>${num(a.mileage)} км</b></div>` : ""}
+    ${a.fuel ? `<div class="row"><span>Топливо</span><b>${esc(a.fuel)}</b></div>` : ""}
+    ${a.note ? `<div style="margin-top:4px">${esc(a.note)}</div>` : ""}
+    ${a.photos.length ? `<div class="gallery">${a.photos.map(p => `<img src="${fileUrl(p)}" data-view="${fileUrl(p)}" alt="">`).join("")}</div>` : ""}</div>`).join("");
+
+  body.innerHTML = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0" data-car="${b.car_id}">🚗 ${esc(b.car_name)}</h3>${statusTag(b)}</div>
+      <div class="muted">${esc(b.plate)}</div><div class="sep"></div>
+      <div class="row"><span>Даты</span><b>${d(b.start_date)} — ${d(b.end_date)}</b></div>
+      <div class="row"><span>Срок</span><b>${b.days} сут.</b></div>
+      ${b.comment ? `<div class="row"><span>Комментарий</span><b>${esc(b.comment)}</b></div>` : ""}
+    </div>
+    <div class="card">
+      <div class="item" style="padding:0;border:0" data-client="${b.client_id}"><div class="main">
+        <div class="t">👤 ${esc(b.client_name)} ${b.blacklisted ? '<span class="tag t-red">чёрный список</span>' : ""}</div>
+        <div class="s">${esc(b.phone || "без телефона")}</div></div><div class="r">›</div></div>
+      <div class="btns2" style="margin-top:10px">
+        ${tel ? `<a class="btn" href="${tel}">📞 Позвонить</a>` : `<span></span>`}
+        ${b.has_tg ? `<button class="btn" data-a="msg">💬 Написать</button>` : `<span></span>`}</div>
+      ${b.has_passport || b.has_license ? `<div class="gallery">
+        ${b.has_passport ? `<img src="/api/clients/${b.client_id}/doc/passport" data-view="/api/clients/${b.client_id}/doc/passport" alt="Паспорт">` : ""}
+        ${b.has_license ? `<img src="/api/clients/${b.client_id}/doc/license" data-view="/api/clients/${b.client_id}/doc/license" alt="Права">` : ""}</div>` : ""}
+    </div>
+    <div class="card"><h2>Деньги</h2>
+      <div class="row"><span>Сумма</span><b>${money(b.total)}</b></div>
+      <div class="row"><span>Оплачено</span><b class="green">${money(b.paid)}</b></div>
+      ${b.debt > 0 ? `<div class="row"><span>${["active", "completed"].includes(st) ? "Долг" : "К оплате"}</span><b class="red">${money(b.debt)}</b></div>` : ""}
+      ${b.deposit ? `<div class="row"><span>Залог ${money(b.deposit)}</span><b>${esc(b.deposit_status_text)}</b></div>` : ""}
+      ${b.payments.length ? `<div class="sep"></div>${b.payments.map(p => `<div class="row"><span>${d(p.created_at)} · ${esc(p.kind)} · ${esc(p.method)}</span><b>${money(p.amount)}</b></div>`).join("")}` : ""}
+    </div>
+    ${actHtml}
+    ${acts.join("")}`;
+
+  body.querySelectorAll("[data-a]").forEach(btn => btn.onclick = () => bookingAction(body, b, btn.dataset.a));
+}
+
+async function bookingAction(body, b, a) {
+  if (a === "issue" || a === "return") return actForm(body, b, a);
+  if (a === "pay" || a === "deposit_in") return payForm(body, b, a === "pay" ? "pay" : "deposit_in");
+  if (a === "msg") return messageForm(b.client_id, b.client_name);
+  const q = {accept: "Подтвердить бронь? Клиенту придёт сообщение.", reject: "Отклонить заявку?",
+    cancel: "Отменить бронь? Клиенту придёт сообщение.", deposit_out: `Вы вернули клиенту залог ${money(b.deposit_held)}?`}[a];
+  if (q && !await confirmBox(q, "Да", a === "reject" || a === "cancel")) return;
+  try {
+    const r = await api(`/api/bookings/${b.id}/action`, {method: "POST", json: {action: a}});
+    toast(r.message); renderBooking(body, r.booking);
+  } catch (e) { fail(e); }
+}
+
+function payForm(parentBody, b, kind) {
+  const def = kind === "pay" ? b.debt : b.deposit;
+  const body = openSheet(kind === "pay" ? "Оплата аренды" : "Приём залога", `
+    <div class="card"><div class="muted">Бронь #${b.id} · ${esc(b.car_name)} · ${esc(b.client_name)}</div></div>
+    <label class="f"><span>Как получили деньги</span><div class="seg" id="pm">
+      <button class="on" data-m="cash">💵 Наличные</button><button data-m="card">💳 Карта</button></div></label>
+    <label class="f"><span>Сумма, сум</span><input class="in" id="pa" inputmode="numeric" value="${def || ""}"></label>
+    <button class="btn primary" id="psave">Сохранить</button>`);
+  let method = "cash";
+  $("#pm", body).onclick = e => { const x = e.target.closest("button"); if (!x) return; method = x.dataset.m;
+    $("#pm", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
+  $("#pa", body).oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, " "); };
+  $("#pa", body).dispatchEvent(new Event("input"));
+  $("#psave", body).onclick = async e => {
+    e.target.disabled = true;
+    try {
+      const r = await api(`/api/bookings/${b.id}/action`, {method: "POST",
+        json: {action: kind, method, amount: $("#pa", body).value.replace(/\D/g, "")}});
+      toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
+    } catch (err) { fail(err); e.target.disabled = false; }
+  };
+}
+
+function actForm(parentBody, b, kind) {
+  const issue = kind === "issue";
+  const body = openSheet(issue ? "Выдача машины" : "Приём машины", `
+    <div class="card"><div class="t"><b>${esc(b.car_name)}</b> · ${esc(b.plate)}</div><div class="muted">${esc(b.client_name)} · бронь #${b.id}</div>
+    ${b.debt > 0 ? `<div class="red" style="margin-top:6px">Не оплачено: ${money(b.debt)}</div>` : ""}</div>
+    <label class="f"><span>Пробег, км</span><input class="in" id="am" inputmode="numeric" placeholder="например 85400"></label>
+    <label class="f"><span>Топливо</span><div class="seg" id="af">${META.fuel_levels.map(f => `<button data-f="${esc(f)}">${esc(f)}</button>`).join("")}</div></label>
+    <label class="f"><span>Фото машины (со всех сторон, царапины)</span>
+      <input type="file" id="ap" accept="image/*" multiple class="in"></label>
+    <div class="gallery" id="apv"></div>
+    <label class="f" style="margin-top:12px"><span>Заметка</span><textarea class="in" id="an" placeholder="${issue ? "Царапина на заднем бампере…" : "Состояние, повреждения…"}"></textarea></label>
+    <button class="btn dark" id="asave">${issue ? "🔑 Сохранить акт и выдать" : "🏁 Сохранить акт и принять"}</button>
+    <button class="btn" id="askip">${issue ? "Выдать без акта" : "Принять без акта"}</button>`);
+  let fuel = "";
+  $("#af", body).onclick = e => { const x = e.target.closest("button"); if (!x) return; fuel = x.dataset.f;
+    $("#af", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
+  $("#ap", body).onchange = e => {
+    $("#apv", body).innerHTML = [...e.target.files].map(f => `<img src="${URL.createObjectURL(f)}" alt="">`).join("");
+  };
+  $("#asave", body).onclick = async e => {
+    const fd = new FormData();
+    fd.append("kind", kind); fd.append("mileage", $("#am", body).value.replace(/\D/g, ""));
+    fd.append("fuel", fuel); fd.append("note", $("#an", body).value); fd.append("apply", "1");
+    [...$("#ap", body).files].slice(0, 12).forEach((f, i) => fd.append("photo" + i, f, f.name || "photo.jpg"));
+    e.target.disabled = true; e.target.textContent = "Загрузка…";
+    try {
+      const r = await api(`/api/bookings/${b.id}/act`, {method: "POST", body: fd});
+      toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
+    } catch (err) { fail(err); e.target.disabled = false; e.target.textContent = "Повторить"; }
+  };
+  $("#askip", body).onclick = async () => {
+    try {
+      const r = await api(`/api/bookings/${b.id}/action`, {method: "POST", json: {action: kind}});
+      toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
+    } catch (err) { fail(err); }
+  };
+}
+
+function messageForm(clientId, name) {
+  const body = openSheet("Сообщение клиенту", `
+    <div class="card"><div class="muted">Клиент: ${esc(name)}. Сообщение придёт ему в Telegram-бот.</div></div>
+    <label class="f"><textarea class="in" id="mt" placeholder="Текст сообщения"></textarea></label>
+    <button class="btn primary" id="ms">Отправить</button>`);
+  $("#ms", body).onclick = async e => {
+    e.target.disabled = true;
+    try { const r = await api(`/api/clients/${clientId}/message`, {method: "POST", json: {text: $("#mt", body).value}});
+      toast(r.message); closeSheet(); } catch (err) { fail(err); e.target.disabled = false; }
+  };
+}
+
+function newBookingForm() {
+  const cars = META.cars.filter(c => c.status !== "repair");
+  if (!cars.length) return toast("Сначала добавьте машину", true);
+  const t = META.today;
+  const body = openSheet("Новая бронь", `
+    <label class="f"><span>Машина</span><select class="in" id="nc">${cars.map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(c.plate)} · ${num(c.price)}/сут</option>`).join("")}</select></label>
+    <label class="f"><span>Имя клиента</span><input class="in" id="nn"></label>
+    <label class="f"><span>Телефон</span><input class="in" id="np" inputmode="tel" value="+998 "></label>
+    <div class="btns2"><label class="f"><span>Получение</span><input class="in" type="date" id="ns" value="${t}" min="${t}"></label>
+    <label class="f"><span>Возврат</span><input class="in" type="date" id="ne" min="${t}"></label></div>
+    <label class="f"><span>Сумма, сум</span><input class="in" id="nt" inputmode="numeric"></label>
+    <label class="f"><span>Залог, сум</span><input class="in" id="nd" inputmode="numeric"></label>
+    <label class="f"><span>Комментарий</span><input class="in" id="nm"></label>
+    <button class="btn primary" id="nsave">Создать бронь</button>`);
+  const calc = () => {
+    const c = cars.find(x => x.id == $("#nc", body).value);
+    const s = $("#ns", body).value, e = $("#ne", body).value;
+    $("#nd", body).value = c.deposit;
+    if (s && e && e > s) $("#nt", body).value = Math.round((new Date(e) - new Date(s)) / 864e5) * c.price;
+  };
+  ["#nc", "#ns", "#ne"].forEach(s => $(s, body).onchange = calc);
+  calc();
+  $("#nsave", body).onclick = async e => {
+    e.target.disabled = true;
+    try {
+      const r = await api("/api/bookings", {method: "POST", json: {
+        car_id: $("#nc", body).value, name: $("#nn", body).value, phone: $("#np", body).value,
+        start: $("#ns", body).value, end: $("#ne", body).value, total: $("#nt", body).value.replace(/\D/g, ""),
+        deposit: $("#nd", body).value.replace(/\D/g, ""), comment: $("#nm", body).value}});
+      toast(r.message); closeSheet().then(() => openBooking(r.booking.id));
+    } catch (err) { fail(err); e.target.disabled = false; }
+  };
+}
+
+/* ---------- Машина ---------- */
+async function openCar(id) {
+  const body = openSheet("Машина", loader());
+  try { renderCar(body, await api("/api/cars/" + id)); } catch (e) { fail(e); }
+}
+
+function renderCar(body, c) {
+  body.innerHTML = `
+    <label style="display:block;cursor:pointer">${c.photo ? `<img class="photo" src="${fileUrl(c.photo)}&v=${Date.now()}" alt="">`
+      : `<div class="photo-ph"><span style="font-size:36px">📷</span>Добавить фото</div>`}
+      <input type="file" accept="image/*" id="cph" class="hidden"></label>
+    <div class="card" style="margin-top:12px">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h3 style="margin:0">${esc(c.name)}</h3>${carStatusTag(c)}</div>
+      <div class="muted">${esc(c.plate)}${c.transmission ? " · " + esc(META.transmission[c.transmission]) : ""}</div>
+      ${c.description ? `<div style="margin-top:6px">${esc(c.description)}</div>` : ""}
+      <div class="sep"></div>
+      <div class="row"><span>Цена</span><b>${money(c.price)} / сутки</b></div>
+      <div class="row"><span>Залог</span><b>${money(c.deposit)}</b></div>
+      ${Object.entries(META.doc_fields).map(([k, t]) => `<div class="row"><span>${esc(t)}</span><b>до ${d(c[k])}</b></div>`).join("")}
+      ${c.warnings.map(w => `<div class="red" style="margin-top:4px">${esc(w)}</div>`).join("")}
+    </div>
+    <div class="seg" id="cst" style="margin-bottom:12px">${Object.entries(META.car_status).map(([k, t]) =>
+      `<button data-s="${k}" class="${k === c.status ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
+    <button class="btn" id="cedit">✏️ Изменить данные</button>
+    <div class="card"><h2>Итого за всё время</h2>
+      <div class="row"><span>Доход</span><b>${money(c.income_total)}</b></div>
+      <div class="row"><span>Расходы</span><b>${money(c.expenses_total)}</b></div>
+      <div class="row"><span>Прибыль</span><b class="${c.income_total - c.expenses_total < 0 ? "red" : "green"}">${money(c.income_total - c.expenses_total)}</b></div></div>
+    <div class="group-title">Брони</div>
+    ${c.bookings.length ? `<div class="list">${c.bookings.map(bookingItem).join("")}</div>` : `<div class="empty">Нет текущих броней</div>`}
+    <div class="group-title" style="display:flex;justify-content:space-between;align-items:center">Расходы <button class="chip" id="cexp">+ Расход</button></div>
+    ${c.expenses.length ? `<div class="list">${c.expenses.map(expenseItem).join("")}</div>` : `<div class="empty">Расходов нет</div>`}
+    ${c.history.length ? `<div class="group-title">История аренд</div><div class="list">${c.history.map(bookingItem).join("")}</div>` : ""}`;
+
+  $("#cph", body).onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const fd = new FormData(); fd.append("photo", f, f.name || "car.jpg");
+    toast("Загружаю фото…");
+    try { renderCar(body, await api(`/api/cars/${c.id}/photo`, {method: "POST", body: fd})); toast("Фото сохранено"); } catch (err) { fail(err); }
+  };
+  $("#cst", body).onclick = async e => {
+    const x = e.target.closest("button"); if (!x || x.dataset.s === c.status) return;
+    try { renderCar(body, await api(`/api/cars/${c.id}/status`, {method: "POST", json: {status: x.dataset.s}})); toast("Статус изменён"); } catch (err) { fail(err); }
+  };
+  $("#cedit", body).onclick = () => carForm(c, body);
+  $("#cexp", body).onclick = () => expenseForm(c.id, async () => renderCar(body, await api("/api/cars/" + c.id)));
+  body.querySelectorAll("[data-exp]").forEach(el => el.onclick = async ev => {
+    ev.stopPropagation();
+    if (await confirmBox("Удалить этот расход?", "Удалить", true)) {
+      try { await api(`/api/expenses/${el.dataset.exp}/delete`, {method: "POST"}); renderCar(body, await api("/api/cars/" + c.id)); } catch (err) { fail(err); }
+    }
+  });
+}
+
+function carForm(c, parentBody) {
+  const v = c || {name: "", plate: "", price: "", deposit: 0, transmission: "", description: "", status: "free",
+    insurance_until: "", inspection_until: "", service_until: ""};
+  const body = openSheet(c ? "Изменить машину" : "Новая машина", `
+    <label class="f"><span>Название</span><input class="in" id="fn" value="${esc(v.name)}" placeholder="Chevrolet Cobalt белый"></label>
+    <label class="f"><span>Госномер</span><input class="in" id="fp" value="${esc(v.plate)}" placeholder="01 A 123 BC"></label>
+    <div class="btns2"><label class="f"><span>Цена за сутки</span><input class="in" id="fpr" inputmode="numeric" value="${v.price}"></label>
+    <label class="f"><span>Залог</span><input class="in" id="fd" inputmode="numeric" value="${v.deposit}"></label></div>
+    <label class="f"><span>Коробка</span><div class="seg" id="ft">${Object.entries(META.transmission).map(([k, t]) =>
+      `<button data-t="${k}" class="${k === v.transmission ? "on" : ""}">${esc(t)}</button>`).join("")}</div></label>
+    <label class="f"><span>Описание для клиентов</span><textarea class="in" id="fds" placeholder="2023 год, кондиционер, расход 7 л/100 км">${esc(v.description)}</textarea></label>
+    ${Object.entries(META.doc_fields).map(([k, t]) => `<label class="f"><span>${esc(t)} до</span><input class="in" type="date" id="f_${k}" value="${v[k] || ""}"></label>`).join("")}
+    <button class="btn primary" id="fsave">Сохранить</button>`);
+  let trans = v.transmission;
+  $("#ft", body).onclick = e => { const x = e.target.closest("button"); if (!x) return; trans = x.dataset.t;
+    $("#ft", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
+  $("#fsave", body).onclick = async e => {
+    const data = {name: $("#fn", body).value, plate: $("#fp", body).value, price: $("#fpr", body).value.replace(/\D/g, ""),
+      deposit: $("#fd", body).value.replace(/\D/g, "") || 0, transmission: trans, description: $("#fds", body).value, status: v.status};
+    Object.keys(META.doc_fields).forEach(k => data[k] = $("#f_" + k, body).value);
+    e.target.disabled = true;
+    try {
+      const r = await api(c ? `/api/cars/${c.id}` : "/api/cars", {method: "POST", json: data});
+      META = await api("/api/meta");
+      toast("Сохранено");
+      await closeSheet();
+      if (parentBody) renderCar(parentBody, r); else openCar(r.id);
+    } catch (err) { fail(err); e.target.disabled = false; }
+  };
+}
+
+function expenseForm(carId, after) {
+  const body = openSheet("Новый расход", `
+    <label class="f"><span>Вид расхода</span><div class="seg" id="ec">${META.categories.map(c => `<button data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div></label>
+    <label class="f"><span>Сумма, сум</span><input class="in" id="ea" inputmode="numeric"></label>
+    <label class="f"><span>Машина</span><select class="in" id="ecar"><option value="">Общий расход (не на машину)</option>
+      ${META.cars.map(c => `<option value="${c.id}" ${c.id === carId ? "selected" : ""}>${esc(c.name)} · ${esc(c.plate)}</option>`).join("")}</select></label>
+    <label class="f"><span>Дата</span><input class="in" type="date" id="edt" value="${META.today}"></label>
+    <label class="f"><span>Заметка</span><input class="in" id="en" placeholder="например: замена масла"></label>
+    <button class="btn primary" id="esave">Сохранить</button>`);
+  let cat = "";
+  $("#ec", body).onclick = e => { const x = e.target.closest("button"); if (!x) return; cat = x.dataset.c;
+    $("#ec", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
+  $("#ea", body).oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, " "); };
+  $("#esave", body).onclick = async e => {
+    e.target.disabled = true;
+    try {
+      const r = await api("/api/expenses", {method: "POST", json: {category: cat, amount: $("#ea", body).value.replace(/\D/g, ""),
+        car_id: $("#ecar", body).value, date: $("#edt", body).value, note: $("#en", body).value}});
+      toast(r.message); closeSheet(); if (after) after().catch(fail);
+    } catch (err) { fail(err); e.target.disabled = false; }
+  };
+}
+
+/* ---------- Клиент ---------- */
+async function openClient(id) {
+  const body = openSheet("Клиент", loader());
+  try { renderClient(body, await api("/api/clients/" + id)); } catch (e) { fail(e); }
+}
+function renderClient(body, c) {
+  const tel = c.phone ? `tel:${c.phone.replace(/[^\d+]/g, "")}` : "";
+  body.innerHTML = `
+    <div class="card"><h3>👤 ${esc(c.name)}</h3><div class="muted">${esc(c.phone || "без телефона")}</div>
+      ${c.blacklisted ? `<div style="margin-top:6px"><span class="tag t-red">⛔ В чёрном списке</span></div>` : ""}
+      <div class="sep"></div>
+      <div class="row"><span>Аренд</span><b>${c.rentals}</b></div>
+      <div class="row"><span>Оплачено всего</span><b>${money(c.paid_total)}</b></div>
+      ${c.debt_total ? `<div class="row"><span>Долг</span><b class="red">${money(c.debt_total)}</b></div>` : ""}
+      ${c.has_passport || c.has_license ? `<div class="gallery">
+        ${c.has_passport ? `<img src="/api/clients/${c.id}/doc/passport" data-view="/api/clients/${c.id}/doc/passport" alt="Паспорт">` : ""}
+        ${c.has_license ? `<img src="/api/clients/${c.id}/doc/license" data-view="/api/clients/${c.id}/doc/license" alt="Права">` : ""}</div>` : ""}
+    </div>
+    <div class="btns2" style="margin-bottom:8px">
+      ${tel ? `<a class="btn" href="${tel}">📞 Позвонить</a>` : "<span></span>"}
+      ${c.has_tg ? `<button class="btn" id="cmsg">💬 Написать</button>` : "<span></span>"}</div>
+    <button class="btn ${c.blacklisted ? "" : "red"}" id="cblk">${c.blacklisted ? "✅ Убрать из чёрного списка" : "⛔ В чёрный список"}</button>
+    <div class="group-title">Брони</div>
+    ${c.bookings.length ? `<div class="list">${c.bookings.map(bookingItem).join("")}</div>` : `<div class="empty">Броней нет</div>`}`;
+  const m = $("#cmsg", body); if (m) m.onclick = () => messageForm(c.id, c.name);
+  $("#cblk", body).onclick = async () => {
+    if (!c.blacklisted && !await confirmBox("Добавить клиента в чёрный список? Он не сможет бронировать через бот.", "Добавить", true)) return;
+    try { renderClient(body, await api(`/api/clients/${c.id}/block`, {method: "POST", json: {value: !c.blacklisted}})); } catch (e) { fail(e); }
+  };
+}
+
+/* ============ запуск ============ */
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !stack.length) refreshTab(); });
+(async () => {
+  try {
+    const s = await api("/api/session");
+    if (s.state === "ok") start(); else showLogin(s.state);
+  } catch (e) {
+    document.body.innerHTML = `<div class="login"><div class="logo">📡</div><h1>Нет связи</h1><p>${esc(e.message)}</p>
+      <button class="btn primary" onclick="location.reload()">Повторить</button>
+      ${window.Android ? `<button class="btn" onclick="Android.changeUrl()">Сменить адрес сервера</button>` : ""}</div>`;
+  }
+})();
+</script>
+</body>
+</html>

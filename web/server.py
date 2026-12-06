@@ -1,0 +1,331 @@
+"""Веб-панель Шавката (из неё же собрано приложение APK). Работает в одном процессе с ботом.
+
+aiohttp устанавливается вместе с aiogram, отдельно ставить не нужно.
+Вход: устройство просит доступ → Шавкат нажимает «✅ Разрешить» в Telegram.
+"""
+import asyncio
+import io
+import json
+import logging
+import os
+import re
+import secrets
+import uuid
+from contextlib import suppress
+from datetime import datetime, timedelta
+
+from aiohttp import web
+
+from config import ADMIN_IDS, FILES_DIR, PANEL_HOST, PANEL_PORT, TZ
+from db import execute, fetchone
+
+from . import api
+from .api import ApiError
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATIC = os.path.join(HERE, "static")
+COOKIE = "ap_sess"
+SESSION_DAYS = 180
+PENDING_MIN = 10
+OPEN_PATHS = {"/api/session", "/api/login", "/api/logout"}
+MAX_PHOTO = 15 * 1024 * 1024
+IMAGE_MAGIC = (b"\xff\xd8\xff", b"\x89PNG", b"RIFF", b"\x00\x00\x00")  # jpeg, png, webp, heic/mp4-box
+
+
+def _now() -> datetime:
+    return datetime.now(TZ).replace(tzinfo=None)
+
+
+def _ts(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _ip(req: web.Request) -> str:
+    fwd = req.headers.get("X-Forwarded-For", "")
+    return (fwd.split(",")[0].strip() if fwd else req.remote) or "?"
+
+
+def device_name(ua: str) -> str:
+    m = re.search(r"\(([^)]*)\)", ua or "")
+    inside = m.group(1) if m else (ua or "неизвестно")
+    parts = [x.strip() for x in inside.split(";")
+             if x.strip() and x.strip() not in ("Linux", "U", "wv", "K", "x64", "Win64")]
+    return (", ".join(parts[:3]) or "неизвестно")[:80]
+
+
+def _json(data, status=200):
+    return web.json_response(data, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
+
+
+async def _session(req: web.Request) -> dict | None:
+    token = req.cookies.get(COOKIE)
+    if not token or len(token) > 100:
+        return None
+    s = await fetchone("SELECT * FROM sessions WHERE token = ?", (token,))
+    if not s:
+        return None
+    if s["status"] == "pending" and s["created_at"] < _ts(_now() - timedelta(minutes=PENDING_MIN)):
+        await execute("DELETE FROM sessions WHERE id = ?", (s["id"],))
+        return None
+    return s
+
+
+def _resize_image(data: bytes) -> bytes:
+    """Уменьшает фото до 1600 px, чтобы не забивать диск. Без Pillow сохраняет как есть."""
+    try:
+        from PIL import Image, ImageOps
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+        img.thumbnail((1600, 1600))
+        out = io.BytesIO()
+        img.convert("RGB").save(out, "JPEG", quality=82)
+        return out.getvalue()
+    except Exception:
+        return data
+
+
+class Panel:
+    def __init__(self, bot):
+        self.bot = bot
+
+    # ---------- защита ----------
+    @web.middleware
+    async def auth_mw(self, req: web.Request, handler):
+        path = req.path
+        if not path.startswith("/api/"):
+            return await handler(req)
+        if req.method == "POST" and req.headers.get("X-Requested-With") != "autopark":
+            return _json({"error": "Запрещено"}, 403)
+        if path in OPEN_PATHS:
+            return await handler(req)
+        s = await _session(req)
+        if not s or s["status"] != "ok":
+            return _json({"error": "Нужно войти", "auth": True}, 401)
+        if not s["last_seen"] or s["last_seen"] < _ts(_now() - timedelta(minutes=5)):
+            await execute("UPDATE sessions SET last_seen = ?, ip = ? WHERE id = ?", (_ts(_now()), _ip(req), s["id"]))
+        try:
+            return await handler(req)
+        except ApiError as e:
+            return _json({"error": str(e)}, 400)
+        except web.HTTPException:
+            raise
+        except (ValueError, KeyError, TypeError):
+            return _json({"error": "Неверный запрос"}, 400)
+        except Exception:
+            logging.exception("Ошибка панели: %s %s", req.method, path)
+            return _json({"error": "Ошибка на сервере. Попробуйте ещё раз."}, 500)
+
+    # ---------- вход ----------
+    async def session(self, req):
+        s = await _session(req)
+        return _json({"state": s["status"] if s else "none"})
+
+    async def login(self, req):
+        recent = await fetchone("SELECT COUNT(*) AS n FROM sessions WHERE status = 'pending' AND created_at > ?",
+                                (_ts(_now() - timedelta(minutes=PENDING_MIN)),))
+        if recent["n"] >= 5:
+            return _json({"error": "Слишком много попыток входа. Подождите 10 минут."}, 429)
+        token = secrets.token_urlsafe(32)
+        dev = device_name(req.headers.get("User-Agent", ""))
+        sid = await execute(
+            "INSERT INTO sessions (token, device, ip, status, created_at) VALUES (?, ?, ?, 'pending', ?)",
+            (token, dev, _ip(req), _ts(_now())))
+        from admin.app import send_login_request
+        await send_login_request(self.bot, sid, dev, _ip(req))
+        resp = _json({"state": "pending"})
+        secure = req.headers.get("X-Forwarded-Proto") == "https" or req.secure
+        resp.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True,
+                        samesite="Lax", secure=secure)
+        return resp
+
+    async def logout(self, req):
+        token = req.cookies.get(COOKIE)
+        if token:
+            await execute("DELETE FROM sessions WHERE token = ?", (token,))
+        resp = _json({"state": "none"})
+        resp.del_cookie(COOKIE)
+        return resp
+
+    # ---------- файлы ----------
+    async def _read_photos(self, req) -> tuple[dict, list[bytes]]:
+        fields, photos = {}, []
+        reader = await req.multipart()
+        while True:
+            part = await reader.next()
+            if part is None:
+                break
+            if part.filename:
+                data = await part.read(decode=False)
+                if len(data) > MAX_PHOTO:
+                    raise ApiError("Фото слишком большое (больше 15 МБ)")
+                if data and data.startswith(IMAGE_MAGIC):
+                    photos.append(data)
+                elif data:
+                    raise ApiError("Можно загружать только фото")
+            else:
+                fields[part.name] = (await part.text())[:2000]
+        return fields, photos
+
+    async def _save(self, folder: str, name: str, data: bytes) -> str:
+        path = os.path.join(FILES_DIR, folder)
+        os.makedirs(path, exist_ok=True)
+        full = os.path.join(path, name)
+        data = await asyncio.get_running_loop().run_in_executor(None, _resize_image, data)
+        with open(full, "wb") as f:
+            f.write(data)
+        return full
+
+    def _safe_file(self, path: str | None) -> str | None:
+        if not path:
+            return None
+        root = os.path.realpath(FILES_DIR)
+        full = os.path.realpath(path)
+        if not full.startswith(root + os.sep) or not os.path.isfile(full):
+            return None
+        return full
+
+    async def file(self, req):
+        full = self._safe_file(req.query.get("p"))
+        if not full:
+            raise web.HTTPNotFound()
+        return web.FileResponse(full, headers={"Cache-Control": "private, max-age=86400"})
+
+    async def client_doc(self, req):
+        full = self._safe_file(await api.client_doc_path(int(req.match_info["id"]), req.match_info["kind"]))
+        if not full:
+            raise web.HTTPNotFound()
+        return web.FileResponse(full, headers={"Cache-Control": "private, max-age=3600"})
+
+    # ---------- данные ----------
+    async def meta(self, req):
+        return _json(await api.meta())
+
+    async def dashboard(self, req):
+        return _json(await api.dashboard())
+
+    async def bookings(self, req):
+        return _json(await api.bookings(req.query.get("view", "new")))
+
+    async def booking(self, req):
+        return _json(await api.booking(int(req.match_info["id"])))
+
+    async def booking_action(self, req):
+        data = await req.json()
+        return _json(await api.booking_action(int(req.match_info["id"]), str(data.get("action", "")), data))
+
+    async def booking_create(self, req):
+        return _json(await api.booking_create(await req.json()))
+
+    async def act(self, req):
+        bid = int(req.match_info["id"])
+        fields, photos = await self._read_photos(req)
+        kind = fields.get("kind", "")
+        paths = [await self._save("acts", f"{bid}_{kind}_{uuid.uuid4().hex[:10]}.jpg", p) for p in photos[:12]]
+        await api.act_save(bid, kind, fields.get("mileage"), fields.get("fuel"), fields.get("note", ""), paths)
+        # Акт выдачи/приёма сразу меняет статус брони
+        action = "issue" if kind == "issue" else "return"
+        if fields.get("apply") == "1":
+            return _json(await api.booking_action(bid, action, {}))
+        return _json({"message": "Акт сохранён", "booking": await api.booking(bid)})
+
+    async def cars(self, req):
+        return _json(await api.cars())
+
+    async def car(self, req):
+        return _json(await api.car(int(req.match_info["id"])))
+
+    async def car_create(self, req):
+        return _json(await api.car_save(None, await req.json()))
+
+    async def car_update(self, req):
+        return _json(await api.car_save(int(req.match_info["id"]), await req.json()))
+
+    async def car_status(self, req):
+        data = await req.json()
+        return _json(await api.car_status(int(req.match_info["id"]), str(data.get("status", ""))))
+
+    async def car_photo(self, req):
+        cid = int(req.match_info["id"])
+        _, photos = await self._read_photos(req)
+        if not photos:
+            raise ApiError("Выберите фото")
+        path = await self._save("cars", f"{cid}.jpg", photos[0])
+        return _json(await api.car_photo(cid, path))
+
+    async def clients(self, req):
+        return _json(await api.clients(req.query.get("q", ""), req.query.get("only", "")))
+
+    async def client(self, req):
+        return _json(await api.client(int(req.match_info["id"])))
+
+    async def client_block(self, req):
+        data = await req.json()
+        return _json(await api.client_block(int(req.match_info["id"]), bool(data.get("value"))))
+
+    async def client_message(self, req):
+        data = await req.json()
+        return _json(await api.client_message(int(req.match_info["id"]), str(data.get("text", ""))))
+
+    async def finance(self, req):
+        return _json(await api.finance(req.query.get("period", "month")))
+
+    async def expense_add(self, req):
+        return _json(await api.expense_add(await req.json()))
+
+    async def expense_delete(self, req):
+        return _json(await api.expense_delete(int(req.match_info["id"])))
+
+    # ---------- страницы ----------
+    async def index(self, req):
+        return web.FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
+
+    def app(self) -> web.Application:
+        app = web.Application(middlewares=[self.auth_mw], client_max_size=60 * 1024 * 1024)
+        r = app.router
+        r.add_get("/", self.index)
+        r.add_static("/static/", STATIC)
+        r.add_get("/api/session", self.session)
+        r.add_post("/api/login", self.login)
+        r.add_post("/api/logout", self.logout)
+        r.add_get("/api/meta", self.meta)
+        r.add_get("/api/dashboard", self.dashboard)
+        r.add_get("/api/bookings", self.bookings)
+        r.add_post("/api/bookings", self.booking_create)
+        r.add_get(r"/api/bookings/{id:\d+}", self.booking)
+        r.add_post(r"/api/bookings/{id:\d+}/action", self.booking_action)
+        r.add_post(r"/api/bookings/{id:\d+}/act", self.act)
+        r.add_get("/api/cars", self.cars)
+        r.add_post("/api/cars", self.car_create)
+        r.add_get(r"/api/cars/{id:\d+}", self.car)
+        r.add_post(r"/api/cars/{id:\d+}", self.car_update)
+        r.add_post(r"/api/cars/{id:\d+}/status", self.car_status)
+        r.add_post(r"/api/cars/{id:\d+}/photo", self.car_photo)
+        r.add_get("/api/clients", self.clients)
+        r.add_get(r"/api/clients/{id:\d+}", self.client)
+        r.add_post(r"/api/clients/{id:\d+}/block", self.client_block)
+        r.add_post(r"/api/clients/{id:\d+}/message", self.client_message)
+        r.add_get(r"/api/clients/{id:\d+}/doc/{kind:passport|license}", self.client_doc)
+        r.add_get("/api/finance", self.finance)
+        r.add_post("/api/expenses", self.expense_add)
+        r.add_post(r"/api/expenses/{id:\d+}/delete", self.expense_delete)
+        r.add_get("/api/file", self.file)
+        return app
+
+
+async def start_web(bot):
+    """Запускает панель и держит её работающей."""
+    if not ADMIN_IDS:
+        logging.warning("Панель: ADMIN_IDS пуст — подтверждать вход будет некому")
+    runner = web.AppRunner(Panel(bot).app(), access_log=None)
+    await runner.setup()
+    site = web.TCPSite(runner, PANEL_HOST, PANEL_PORT)
+    await site.start()
+    logging.info("Панель запущена на http://%s:%s", PANEL_HOST, PANEL_PORT)
+    try:
+        while True:
+            await asyncio.sleep(3600)
+            with suppress(Exception):
+                await execute("DELETE FROM sessions WHERE status != 'ok' AND created_at < ?",
+                              (_ts(_now() - timedelta(days=1)),))
+    finally:
+        await runner.cleanup()
+

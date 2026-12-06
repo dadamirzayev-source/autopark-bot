@@ -9,8 +9,9 @@ BTN_CARS = "🚗 Машины"
 BTN_PAYMENTS = "💰 Оплаты"
 BTN_CLIENTS = "👥 Клиенты"
 BTN_REPORTS = "📊 Отчёты"
+BTN_APP = "📱 Приложение"
 
-MENU_TEXTS = {BTN_TODAY, BTN_BOOKINGS, BTN_CARS, BTN_PAYMENTS, BTN_CLIENTS, BTN_REPORTS}
+MENU_TEXTS = {BTN_TODAY, BTN_BOOKINGS, BTN_CARS, BTN_PAYMENTS, BTN_CLIENTS, BTN_REPORTS, BTN_APP}
 
 
 def main_menu() -> ReplyKeyboardMarkup:
@@ -19,7 +20,7 @@ def main_menu() -> ReplyKeyboardMarkup:
             [KeyboardButton(text=BTN_TODAY)],
             [KeyboardButton(text=BTN_BOOKINGS), KeyboardButton(text=BTN_CARS)],
             [KeyboardButton(text=BTN_PAYMENTS), KeyboardButton(text=BTN_CLIENTS)],
-            [KeyboardButton(text=BTN_REPORTS)],
+            [KeyboardButton(text=BTN_REPORTS), KeyboardButton(text=BTN_APP)],
         ],
         resize_keyboard=True,
     )

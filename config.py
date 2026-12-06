@@ -35,3 +35,14 @@ CLIENT_REMINDER_HOUR = int(os.getenv("CLIENT_REMINDER_HOUR", "10"))
 
 # Папка для фото машин и документов клиентов
 FILES_DIR = os.getenv("FILES_DIR", "files")
+
+# ---------- Приложение (веб-панель / APK) ----------
+PANEL_HOST = os.getenv("PANEL_HOST", "127.0.0.1")
+PANEL_PORT = int(os.getenv("PANEL_PORT", "8080"))
+# Адрес панели, например https://1-2-3-4.sslip.io (заполняет setup.sh)
+PANEL_URL = os.getenv("PANEL_URL", "")
+# Ссылка на APK (последняя сборка на GitHub)
+APK_URL = os.getenv(
+    "APK_URL",
+    "https://github.com/dadamirzayev-source/autopark-bot/releases/latest/download/autopark.apk",
+)

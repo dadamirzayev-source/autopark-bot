@@ -52,7 +52,41 @@ CREATE TABLE IF NOT EXISTS payments (
     created_at TEXT    NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS expenses (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    car_id     INTEGER REFERENCES cars(id),   -- NULL = общий расход
+    category   TEXT    NOT NULL,
+    amount     INTEGER NOT NULL,
+    note       TEXT,
+    date       TEXT    NOT NULL,
+    created_at TEXT    NOT NULL
+);
+
+-- Акт выдачи / приёма машины: пробег, топливо, фото
+CREATE TABLE IF NOT EXISTS acts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    booking_id INTEGER NOT NULL REFERENCES bookings(id),
+    kind       TEXT    NOT NULL,              -- issue | return
+    mileage    INTEGER,
+    fuel       TEXT,
+    note       TEXT,
+    photos     TEXT    NOT NULL DEFAULT '[]', -- JSON-список путей к файлам
+    created_at TEXT    NOT NULL
+);
+
+-- Устройства, вошедшие в приложение (вход подтверждает Шавкат в Telegram)
+CREATE TABLE IF NOT EXISTS sessions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    token      TEXT    UNIQUE NOT NULL,
+    device     TEXT,
+    ip         TEXT,
+    status     TEXT    NOT NULL DEFAULT 'pending', -- pending | ok | denied
+    created_at TEXT    NOT NULL,
+    last_seen  TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings(status);
+CREATE INDEX IF NOT EXISTS idx_expenses_date  ON expenses(date);
 CREATE INDEX IF NOT EXISTS idx_bookings_car    ON bookings(car_id);
 CREATE INDEX IF NOT EXISTS idx_payments_bk     ON payments(booking_id);
 """

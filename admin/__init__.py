@@ -2,7 +2,7 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from . import bookings, cars, clients, common, payments, reports
+from . import app, bookings, cars, clients, common, payments, reports
 from .filters import IsAdmin
 
 
@@ -18,6 +18,7 @@ def build_router() -> Router:
         cars.router,
         clients.router,
         reports.router,
+        app.router,
     )
     return admin
 

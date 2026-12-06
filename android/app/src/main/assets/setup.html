@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body{margin:0;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:24px;box-sizing:border-box;
+    background:#111827;color:#fff;font:16px/1.45 system-ui,sans-serif;text-align:center}
+  .logo{font-size:60px}
+  h1{margin:4px 0 8px;font-size:26px}
+  p{color:#d1d5db}
+  input{width:100%;box-sizing:border-box;border:0;border-radius:12px;padding:14px;font-size:16px;margin:12px 0}
+  button{width:100%;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:600;margin-top:8px}
+  .main{background:#f59e0b;color:#111}
+  .sec{background:#374151;color:#fff}
+  .err{background:#7f1d1d;border-radius:12px;padding:12px;color:#fecaca}
+</style>
+</head>
+<body>
+  <div class="logo">🚗</div>
+  <h1>Автопарк</h1>
+  <div id="err" class="err" style="display:none">Не удалось открыть сервер. Проверьте интернет или адрес.</div>
+  <p>Введите адрес сервера. Его можно узнать в Telegram-боте: кнопка «📱 Приложение».</p>
+  <input id="url" placeholder="1-2-3-4.sslip.io" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button class="main" onclick="Android.saveUrl(document.getElementById('url').value)">Подключиться</button>
+  <button class="sec" id="retry" style="display:none" onclick="Android.retry()">Повторить</button>
+<script>
+  var cur = window.Android ? Android.getUrl() : "";
+  document.getElementById("url").value = cur.replace(/^https:\/\//, "");
+  if (location.search.indexOf("error") >= 0) {
+    document.getElementById("err").style.display = "block";
+    document.getElementById("retry").style.display = "block";
+  }
+</script>
+</body>
+</html>
