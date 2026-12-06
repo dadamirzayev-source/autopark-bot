@@ -43,6 +43,14 @@ venv/bin/pip install -q -r requirements.txt
 
 # ---------- Адрес приложения с HTTPS (Caddy + бесплатный адрес sslip.io) ----------
 PANEL_URL="$(old PANEL_URL)"
+# Внутренний порт панели: свой прежний или первый свободный начиная с 8090
+systemctl stop autopark 2>/dev/null || true
+PANEL_PORT="$(old PANEL_PORT)"
+port_busy() { ss -ltnH "( sport = :$1 )" 2>/dev/null | grep -q .; }
+if [ -z "$PANEL_PORT" ] || port_busy "$PANEL_PORT"; then
+  PANEL_PORT=8090
+  while port_busy "$PANEL_PORT"; do PANEL_PORT=$((PANEL_PORT + 1)); done
+fi
 IP="$(curl -4 -s --max-time 10 https://api.ipify.org || true)"
 [ -z "$IP" ] && IP="$(hostname -I | awk '{print $1}')"
 # Отдельный поддомен: основной адрес сервера может быть занят другим проектом (nozim-perevod)
@@ -65,7 +73,7 @@ if { [ -z "$P80" ] || [ "$P80" = "caddy" ]; } && { [ -z "$P443" ] || [ "$P443" =
 # Приложение автопарка
 $DOMAIN {
     encode gzip
-    reverse_proxy 127.0.0.1:8080
+    reverse_proxy 127.0.0.1:$PANEL_PORT
 }
 CADDY
   fi
@@ -90,6 +98,7 @@ BOT_TOKEN=$BOT_TOKEN
 ADMIN_IDS=$ADMIN_IDS
 OWNER_PHONE=$OWNER_PHONE
 PANEL_URL=$PANEL_URL
+PANEL_PORT=$PANEL_PORT
 DB_PATH=autopark.db
 TZ_NAME=Asia/Tashkent
 REMINDER_HOUR=9

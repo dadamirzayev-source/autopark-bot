@@ -38,7 +38,7 @@ FILES_DIR = os.getenv("FILES_DIR", "files")
 
 # ---------- Приложение (веб-панель / APK) ----------
 PANEL_HOST = os.getenv("PANEL_HOST", "127.0.0.1")
-PANEL_PORT = int(os.getenv("PANEL_PORT", "8080"))
+PANEL_PORT = int(os.getenv("PANEL_PORT", "8090"))
 # Адрес панели, например https://1-2-3-4.sslip.io (заполняет setup.sh)
 PANEL_URL = os.getenv("PANEL_URL", "")
 # Ссылка на APK (последняя сборка на GitHub)

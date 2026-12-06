@@ -318,7 +318,14 @@ async def start_web(bot):
     runner = web.AppRunner(Panel(bot).app(), access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, PANEL_HOST, PANEL_PORT)
-    await site.start()
+    try:
+        await site.start()
+    except OSError as e:
+        # Порт занят другой программой — бот при этом продолжает работать
+        logging.error("Панель не запущена: порт %s занят (%s). Запустите setup.sh ещё раз.", PANEL_PORT, e)
+        await runner.cleanup()
+        while True:
+            await asyncio.sleep(3600)
     logging.info("Панель запущена на http://%s:%s", PANEL_HOST, PANEL_PORT)
     try:
         while True:
