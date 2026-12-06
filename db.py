@@ -85,6 +85,12 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_seen  TEXT
 );
 
+-- Выбранный язык каждого пользователя Telegram (клиенты и Шавкат)
+CREATE TABLE IF NOT EXISTS langs (
+    tg_id INTEGER PRIMARY KEY,
+    lang  TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings(status);
 CREATE INDEX IF NOT EXISTS idx_expenses_date  ON expenses(date);
 CREATE INDEX IF NOT EXISTS idx_bookings_car    ON bookings(car_id);
@@ -137,6 +143,12 @@ async def init_db():
         for col, col_type in CAR_EXTRA_COLUMNS.items():
             if col not in existing:
                 await db.execute(f"ALTER TABLE cars ADD COLUMN {col} {col_type}")
+        # Старые записи: русские названия -> коды (для двух языков)
+        for code, ru in (("fuel", "Бензин"), ("repair", "Ремонт"), ("parts", "Запчасти"), ("wash", "Мойка"),
+                         ("insurance", "Страховка"), ("fine", "Штраф"), ("tax", "Налог"), ("other", "Другое")):
+            await db.execute("UPDATE expenses SET category = ? WHERE category = ?", (code, ru))
+        await db.execute("UPDATE acts SET fuel = '0' WHERE fuel = 'Пусто'")
+        await db.execute("UPDATE acts SET fuel = 'full' WHERE fuel = 'Полный'")
         await db.commit()
     finally:
         await db.close()

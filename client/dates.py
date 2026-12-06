@@ -11,9 +11,16 @@ from utils import today
 
 from .keyboards import CANCEL, CalCB
 
-MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль",
-          "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
-WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+MONTHS = {
+    "ru": ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль",
+           "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"],
+    "uz": ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul",
+           "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"],
+}
+WEEKDAYS = {
+    "ru": ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
+    "uz": ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"],
+}
 
 Range = tuple[date, date]  # [начало, конец) — ночи аренды
 
@@ -58,7 +65,9 @@ def latest_end(start: date, ranges: list[Range]) -> date:
 
 
 def build_calendar(year: int, month: int, allowed: Callable[[date], bool],
-                   busy: Callable[[date], bool], marked: date | None = None) -> InlineKeyboardMarkup:
+                   busy: Callable[[date], bool], marked: date | None = None,
+                   lang: str = "ru") -> InlineKeyboardMarkup:
+    lang = lang if lang in MONTHS else "ru"
     t = today()
     first_month = (t.year, t.month)
     last = t + timedelta(days=MAX_DAYS_AHEAD + MAX_RENT_DAYS)
@@ -74,14 +83,14 @@ def build_calendar(year: int, month: int, allowed: Callable[[date], bool],
             callback_data=CalCB(action="nav", value=f"{prev_y}-{prev_m}").pack()
             if (year, month) > first_month else noop,
         ),
-        InlineKeyboardButton(text=f"{MONTHS[month - 1]} {year}", callback_data=noop),
+        InlineKeyboardButton(text=f"{MONTHS[lang][month - 1]} {year}", callback_data=noop),
         InlineKeyboardButton(
             text="▶️" if (year, month) < last_month else " ",
             callback_data=CalCB(action="nav", value=f"{next_y}-{next_m}").pack()
             if (year, month) < last_month else noop,
         ),
     ]]
-    rows.append([InlineKeyboardButton(text=w, callback_data=noop) for w in WEEKDAYS])
+    rows.append([InlineKeyboardButton(text=w, callback_data=noop) for w in WEEKDAYS[lang]])
 
     for week in calendar.monthcalendar(year, month):
         row = []
@@ -101,5 +110,6 @@ def build_calendar(year: int, month: int, allowed: Callable[[date], bool],
                 row.append(InlineKeyboardButton(text="·", callback_data=noop))
         rows.append(row)
 
-    rows.append([InlineKeyboardButton(text="✖️ Отмена", callback_data=CANCEL)])
+    rows.append([InlineKeyboardButton(text="✖️ Bekor qilish" if lang == "uz" else "✖️ Отмена",
+                                      callback_data=CANCEL)])
     return InlineKeyboardMarkup(inline_keyboard=rows)

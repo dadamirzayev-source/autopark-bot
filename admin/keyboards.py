@@ -2,25 +2,29 @@ from aiogram.filters.callback_data import CallbackData
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from i18n import BTN_LANG, both, tr
+
 # ---------- Главное меню ----------
-BTN_TODAY = "🔔 Сегодня"
-BTN_BOOKINGS = "📋 Брони"
-BTN_CARS = "🚗 Машины"
-BTN_PAYMENTS = "💰 Оплаты"
-BTN_CLIENTS = "👥 Клиенты"
-BTN_REPORTS = "📊 Отчёты"
-BTN_APP = "📱 Приложение"
+BTN_TODAY = {"ru": "🔔 Сегодня", "uz": "🔔 Bugun"}
+BTN_BOOKINGS = {"ru": "📋 Брони", "uz": "📋 Bronlar"}
+BTN_CARS = {"ru": "🚗 Машины", "uz": "🚗 Mashinalar"}
+BTN_PAYMENTS = {"ru": "💰 Оплаты", "uz": "💰 To'lovlar"}
+BTN_CLIENTS = {"ru": "👥 Клиенты", "uz": "👥 Mijozlar"}
+BTN_REPORTS = {"ru": "📊 Отчёты", "uz": "📊 Hisobotlar"}
+BTN_APP = {"ru": "📱 Приложение", "uz": "📱 Ilova"}
 
-MENU_TEXTS = {BTN_TODAY, BTN_BOOKINGS, BTN_CARS, BTN_PAYMENTS, BTN_CLIENTS, BTN_REPORTS, BTN_APP}
+MENU_TEXTS = set().union(*(both(b) for b in (BTN_TODAY, BTN_BOOKINGS, BTN_CARS, BTN_PAYMENTS,
+                                              BTN_CLIENTS, BTN_REPORTS, BTN_APP, BTN_LANG)))
 
 
-def main_menu() -> ReplyKeyboardMarkup:
+def main_menu(lang: str) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=BTN_TODAY)],
-            [KeyboardButton(text=BTN_BOOKINGS), KeyboardButton(text=BTN_CARS)],
-            [KeyboardButton(text=BTN_PAYMENTS), KeyboardButton(text=BTN_CLIENTS)],
-            [KeyboardButton(text=BTN_REPORTS), KeyboardButton(text=BTN_APP)],
+            [KeyboardButton(text=BTN_TODAY[lang])],
+            [KeyboardButton(text=BTN_BOOKINGS[lang]), KeyboardButton(text=BTN_CARS[lang])],
+            [KeyboardButton(text=BTN_PAYMENTS[lang]), KeyboardButton(text=BTN_CLIENTS[lang])],
+            [KeyboardButton(text=BTN_REPORTS[lang]), KeyboardButton(text=BTN_APP[lang])],
+            [KeyboardButton(text=BTN_LANG[lang])],
         ],
         resize_keyboard=True,
     )
@@ -69,47 +73,52 @@ class ExtCB(CallbackData, prefix="ext"):
 CANCEL = "cancel"
 
 
-def cancel_kb():
+def cancel_kb(lang: str):
     kb = InlineKeyboardBuilder()
-    kb.button(text="✖️ Отмена", callback_data=CANCEL)
+    kb.button(text=tr(lang, "✖️ Отмена", "✖️ Bekor qilish"), callback_data=CANCEL)
     return kb.as_markup()
 
 
 # ---------- Брони ----------
-def bookings_menu_kb(new_count: int, overdue_count: int):
+def bookings_menu_kb(new_count: int, overdue_count: int, lang: str):
     kb = InlineKeyboardBuilder()
-    kb.button(text=f"🆕 Новые ({new_count})", callback_data=MenuCB(section="bk", view="new"))
-    kb.button(text="📅 Сегодня", callback_data=MenuCB(section="bk", view="today"))
-    kb.button(text="📅 Завтра", callback_data=MenuCB(section="bk", view="tomorrow"))
-    kb.button(text="🔑 Сейчас в аренде", callback_data=MenuCB(section="bk", view="active"))
-    kb.button(text="🗓 Предстоящие", callback_data=MenuCB(section="bk", view="upcoming"))
-    kb.button(text=f"⏰ Просрочки ({overdue_count})", callback_data=MenuCB(section="bk", view="overdue"))
+    kb.button(text=tr(lang, f"🆕 Новые ({new_count})", f"🆕 Yangi ({new_count})"),
+              callback_data=MenuCB(section="bk", view="new"))
+    kb.button(text=tr(lang, "📅 Сегодня", "📅 Bugun"), callback_data=MenuCB(section="bk", view="today"))
+    kb.button(text=tr(lang, "📅 Завтра", "📅 Ertaga"), callback_data=MenuCB(section="bk", view="tomorrow"))
+    kb.button(text=tr(lang, "🔑 Сейчас в аренде", "🔑 Hozir ijarada"), callback_data=MenuCB(section="bk", view="active"))
+    kb.button(text=tr(lang, "🗓 Предстоящие", "🗓 Kelgusi"), callback_data=MenuCB(section="bk", view="upcoming"))
+    kb.button(text=tr(lang, f"⏰ Просрочки ({overdue_count})", f"⏰ Kechikkanlar ({overdue_count})"),
+              callback_data=MenuCB(section="bk", view="overdue"))
     kb.adjust(1, 2, 2, 1)
     return kb.as_markup()
 
 
-def booking_kb(b: dict):
+def booking_kb(b: dict, lang: str = "ru"):
     kb = InlineKeyboardBuilder()
     s, i = b["status"], b["id"]
     debt = b["total_price"] - b["paid"]
 
     if s == "pending":
-        kb.button(text="✅ Принять", callback_data=BookingCB(action="accept", id=i))
-        kb.button(text="❌ Отклонить", callback_data=BookingCB(action="reject", id=i))
+        kb.button(text=tr(lang, "✅ Принять", "✅ Qabul qilish"), callback_data=BookingCB(action="accept", id=i))
+        kb.button(text=tr(lang, "❌ Отклонить", "❌ Rad etish"), callback_data=BookingCB(action="reject", id=i))
     if s == "confirmed":
-        kb.button(text="🔑 Выдать машину", callback_data=BookingCB(action="issue", id=i))
+        kb.button(text=tr(lang, "🔑 Выдать машину", "🔑 Mashinani berish"), callback_data=BookingCB(action="issue", id=i))
     if s == "active":
-        kb.button(text="🏁 Машина возвращена", callback_data=BookingCB(action="return", id=i))
+        kb.button(text=tr(lang, "🏁 Машина возвращена", "🏁 Mashina qaytarildi"),
+                  callback_data=BookingCB(action="return", id=i))
     if s in ("confirmed", "active", "completed") and debt > 0:
-        kb.button(text="💵 Записать оплату", callback_data=PayCB(action="start", id=i, kind="rent"))
+        kb.button(text=tr(lang, "💵 Записать оплату", "💵 To'lovni yozish"),
+                  callback_data=PayCB(action="start", id=i, kind="rent"))
     if s in ("confirmed", "active") and b["deposit_status"] == "none" and b["deposit"] > 0:
-        kb.button(text="🔒 Залог принят", callback_data=PayCB(action="start", id=i, kind="deposit_in"))
+        kb.button(text=tr(lang, "🔒 Залог принят", "🔒 Garov olindi"),
+                  callback_data=PayCB(action="start", id=i, kind="deposit_in"))
     if b["deposit_status"] == "held" and s in ("active", "completed", "cancelled"):
-        kb.button(text="↩️ Залог возвращён", callback_data=PayCB(action="deposit_out", id=i))
-    kb.button(text="📄 Документы клиента", callback_data=BookingCB(action="docs", id=i))
-    kb.button(text="💬 Написать клиенту", callback_data=ClientCB(action="write", id=b["client_id"]))
+        kb.button(text=tr(lang, "↩️ Залог возвращён", "↩️ Garov qaytarildi"), callback_data=PayCB(action="deposit_out", id=i))
+    kb.button(text=tr(lang, "📄 Документы клиента", "📄 Mijoz hujjatlari"), callback_data=BookingCB(action="docs", id=i))
+    kb.button(text=tr(lang, "💬 Написать клиенту", "💬 Mijozga yozish"), callback_data=ClientCB(action="write", id=b["client_id"]))
     if s == "confirmed":
-        kb.button(text="🚫 Отменить бронь", callback_data=BookingCB(action="cancel", id=i))
+        kb.button(text=tr(lang, "🚫 Отменить бронь", "🚫 Bronni bekor qilish"), callback_data=BookingCB(action="cancel", id=i))
 
     if s == "pending":
         kb.adjust(2, 1)

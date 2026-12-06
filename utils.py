@@ -4,36 +4,49 @@ from html import escape
 
 from config import DOCS_WARN_DAYS, TZ
 
+# Подписи на двух языках: код -> {"ru": ..., "uz": ...}
 CAR_STATUS = {
-    "free": "🟢 Свободна",
-    "rented": "🔵 В аренде",
-    "repair": "🔧 В ремонте",
+    "free": {"ru": "🟢 Свободна", "uz": "🟢 Bo'sh"},
+    "rented": {"ru": "🔵 В аренде", "uz": "🔵 Ijarada"},
+    "repair": {"ru": "🔧 В ремонте", "uz": "🔧 Ta'mirda"},
 }
 
 BOOKING_STATUS = {
-    "pending": "🆕 Ждёт ответа",
-    "confirmed": "✅ Подтверждена",
-    "active": "🔑 В аренде",
-    "completed": "🏁 Завершена",
-    "rejected": "❌ Отклонена",
-    "cancelled": "🚫 Отменена",
+    "pending": {"ru": "🆕 Ждёт ответа", "uz": "🆕 Javob kutilmoqda"},
+    "confirmed": {"ru": "✅ Подтверждена", "uz": "✅ Tasdiqlangan"},
+    "active": {"ru": "🔑 В аренде", "uz": "🔑 Ijarada"},
+    "completed": {"ru": "🏁 Завершена", "uz": "🏁 Yakunlangan"},
+    "rejected": {"ru": "❌ Отклонена", "uz": "❌ Rad etilgan"},
+    "cancelled": {"ru": "🚫 Отменена", "uz": "🚫 Bekor qilingan"},
 }
 
 DEPOSIT_STATUS = {
-    "none": "не внесён",
-    "held": "у владельца",
-    "returned": "возвращён",
+    "none": {"ru": "не внесён", "uz": "berilmagan"},
+    "held": {"ru": "у владельца", "uz": "egasida"},
+    "returned": {"ru": "возвращён", "uz": "qaytarilgan"},
 }
 
-METHOD = {"cash": "наличные", "card": "карта"}
+METHOD = {"cash": {"ru": "наличные", "uz": "naqd"}, "card": {"ru": "карта", "uz": "karta"}}
 
-TRANSMISSION = {"auto": "автомат", "manual": "механика"}
+TRANSMISSION = {"auto": {"ru": "автомат", "uz": "avtomat"}, "manual": {"ru": "механика", "uz": "mexanika"}}
 
 DOC_FIELDS = {
-    "insurance_until": "Страховка",
-    "inspection_until": "Техосмотр",
-    "service_until": "ТО / масло",
+    "insurance_until": {"ru": "Страховка", "uz": "Sug'urta"},
+    "inspection_until": {"ru": "Техосмотр", "uz": "Texnik ko'rik"},
+    "service_until": {"ru": "ТО / масло", "uz": "Texxizmat / moy"},
 }
+
+
+def lbl(table: dict, code, lang: str = "ru") -> str:
+    """Подпись из таблицы на нужном языке (или сам код, если такого нет)."""
+    item = table.get(code)
+    if not item:
+        return str(code or "")
+    return item.get(lang) or item["ru"]
+
+
+def labels(table: dict, lang: str = "ru") -> dict:
+    return {k: lbl(table, k, lang) for k in table}
 
 
 def today() -> date:
@@ -44,8 +57,12 @@ def now_str() -> str:
     return datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def money(n) -> str:
-    return f"{int(n or 0):,}".replace(",", " ") + " сум"
+def money(n, lang: str = "ru") -> str:
+    return f"{int(n or 0):,}".replace(",", " ") + (" so'm" if lang == "uz" else " сум")
+
+
+def days_word(lang: str = "ru") -> str:
+    return "kun" if lang == "uz" else "сут."
 
 
 def d(iso: str | None) -> str:
@@ -78,55 +95,59 @@ def rent_days(start: str, end: str) -> int:
 
 
 def short_name(full: str) -> str:
-    return " ".join((full or "Клиент").split()[:2])
+    return " ".join((full or "Client").split()[:2])
 
 
 def cut(text: str, n: int = 60) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def doc_warnings(car: dict) -> list[str]:
-    """Список предупреждений по документам машины (истекает / истёк)."""
+def doc_warnings(car: dict, lang: str = "ru") -> list[str]:
+    """Предупреждения по документам машины (истекает / истёк)."""
     out = []
     t = today()
-    for field, label in DOC_FIELDS.items():
+    for field in DOC_FIELDS:
         value = car.get(field)
         if not value:
             continue
+        label = lbl(DOC_FIELDS, field, lang)
         left = (date.fromisoformat(value) - t).days
         if left < 0:
-            out.append(f"⛔ {label}: срок истёк {d(value)}")
+            out.append(f"⛔ {label}: " + (f"muddati tugagan {d(value)}" if lang == "uz" else f"срок истёк {d(value)}"))
         elif left <= DOCS_WARN_DAYS:
-            out.append(f"⚠️ {label}: осталось {left} дн. (до {d(value)})")
+            out.append(f"⚠️ {label}: " + (f"{left} kun qoldi ({d(value)} gacha)" if lang == "uz"
+                                          else f"осталось {left} дн. (до {d(value)})"))
     return out
 
 
-def booking_card(b: dict) -> str:
+def booking_card(b: dict, lang: str = "ru") -> str:
+    uz = lang == "uz"
     debt = b["total_price"] - b["paid"]
     lines = [
-        f"<b>Бронь #{b['id']}</b> — {BOOKING_STATUS.get(b['status'], b['status'])}",
+        f"<b>{'Bron' if uz else 'Бронь'} #{b['id']}</b> — {lbl(BOOKING_STATUS, b['status'], lang)}",
         "",
         f"🚗 {escape(b['car_name'])} ({escape(b['plate'])})",
         f"👤 {escape(b['full_name'] or '—')}"
-        + ("  ⛔ <b>ЧЁРНЫЙ СПИСОК</b>" if b["blacklisted"] else ""),
+        + (("  ⛔ <b>QORA RO'YXATDA</b>" if uz else "  ⛔ <b>ЧЁРНЫЙ СПИСОК</b>") if b["blacklisted"] else ""),
         f"📞 {escape(b['phone'] or '—')}",
         f"📅 {d(b['start_date'])} — {d(b['end_date'])} "
-        f"({rent_days(b['start_date'], b['end_date'])} сут.)",
+        f"({rent_days(b['start_date'], b['end_date'])} {days_word(lang)})",
         "",
-        f"💵 Сумма: {money(b['total_price'])}",
-        f"✅ Оплачено: {money(b['paid'])}",
+        f"💵 {'Summa' if uz else 'Сумма'}: {money(b['total_price'], lang)}",
+        f"✅ {"To'langan" if uz else "Оплачено"}: {money(b['paid'], lang)}",
     ]
     if debt > 0:
         if b["status"] in ("active", "completed"):
-            lines.append(f"❗ Долг: <b>{money(debt)}</b>")
+            lines.append(f"❗ {'Qarz' if uz else 'Долг'}: <b>{money(debt, lang)}</b>")
         elif b["status"] in ("pending", "confirmed"):
-            lines.append(f"💳 К оплате при выдаче: {money(debt)}")
+            lines.append(f"💳 {"Mashina berilganda to'lanadi" if uz else "К оплате при выдаче"}: "
+                         f"{money(debt, lang)}")
     if b["deposit"]:
-        status = DEPOSIT_STATUS.get(b["deposit_status"], b["deposit_status"])
-        lines.append(f"🔒 Залог: {money(b['deposit'])} — {status}")
+        lines.append(f"🔒 {'Garov' if uz else 'Залог'}: {money(b['deposit'], lang)} — "
+                     f"{lbl(DEPOSIT_STATUS, b['deposit_status'], lang)}")
     if b["status"] == "active" and b["end_date"] < today().isoformat():
         late = (today() - date.fromisoformat(b["end_date"])).days
-        lines.append(f"\n⏰ <b>Просрочка {late} дн.!</b>")
+        lines.append(f"\n⏰ <b>{'Kechikish' if uz else 'Просрочка'} {late} {'kun' if uz else 'дн.'}!</b>")
     if b.get("comment"):
         lines.append(f"\n💬 {escape(b['comment'])}")
     return "\n".join(lines)

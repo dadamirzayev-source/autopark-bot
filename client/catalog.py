@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from html import escape
 
 from aiogram import F, Router
@@ -7,7 +8,8 @@ from aiogram.types import CallbackQuery, FSInputFile, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from db import fetchall, fetchone
-from utils import TRANSMISSION, cut, d, money, today
+from i18n import both, tr
+from utils import TRANSMISSION, cut, d, lbl, money, today
 
 from .dates import busy_ranges, can_start
 from .keyboards import BTN_CATALOG, CarViewCB
@@ -19,66 +21,73 @@ async def nearest_free_day(car_id: int):
     ranges = await busy_ranges(car_id)
     t = today()
     for i in range(0, 120):
-        day = t.fromordinal(t.toordinal() + i)
+        day = t + timedelta(days=i)
         if can_start(day, ranges):
             return day
     return None
 
 
-async def send_catalog(message: Message):
+async def send_catalog(message: Message, lang: str):
     cars = await fetchall("SELECT * FROM cars WHERE status != 'repair' ORDER BY price_per_day, name")
     if not cars:
-        return await message.answer("Сейчас нет доступных машин 😔 Загляните позже.")
+        return await message.answer(tr(lang, "Сейчас нет доступных машин 😔 Загляните позже.",
+                                       "Hozircha bo'sh mashina yo'q 😔 Keyinroq qarab ko'ring."))
     kb = InlineKeyboardBuilder()
+    per_day = tr(lang, "сут", "kun")
     for car in cars:
-        trans = f" · {TRANSMISSION[car['transmission']]}" if car["transmission"] in TRANSMISSION else ""
-        kb.button(text=cut(f"{car['name']} — {money(car['price_per_day'])}/сут{trans}"),
+        trans = f" · {lbl(TRANSMISSION, car['transmission'], lang)}" if car["transmission"] in TRANSMISSION else ""
+        kb.button(text=cut(f"{car['name']} — {money(car['price_per_day'], lang)}/{per_day}{trans}"),
                   callback_data=CarViewCB(action="open", id=car["id"]))
     kb.adjust(1)
-    await message.answer("<b>🚗 Наши машины</b>\nВыберите, чтобы посмотреть фото и свободные даты:",
+    await message.answer(tr(lang, "<b>🚗 Наши машины</b>\nВыберите, чтобы посмотреть фото и свободные даты:",
+                            "<b>🚗 Bizning mashinalar</b>\nRasm va bo'sh sanalarni ko'rish uchun tanlang:"),
                          reply_markup=kb.as_markup())
 
 
-@router.message(F.text == BTN_CATALOG)
-async def catalog(message: Message, state: FSMContext):
+@router.message(F.text.in_(both(BTN_CATALOG)))
+async def catalog(message: Message, state: FSMContext, lang: str):
     await state.clear()
-    await send_catalog(message)
+    await send_catalog(message, lang)
 
 
 @router.callback_query(CarViewCB.filter(F.action == "list"))
-async def catalog_again(call: CallbackQuery, state: FSMContext):
+async def catalog_again(call: CallbackQuery, state: FSMContext, lang: str):
     await state.clear()
-    await send_catalog(call.message)
+    await send_catalog(call.message, lang)
     await call.answer()
 
 
 @router.callback_query(CarViewCB.filter(F.action == "open"))
-async def open_car(call: CallbackQuery, callback_data: CarViewCB):
+async def open_car(call: CallbackQuery, callback_data: CarViewCB, lang: str):
     car = await fetchone("SELECT * FROM cars WHERE id = ? AND status != 'repair'", (callback_data.id,))
     if not car:
-        return await call.answer("Эта машина сейчас недоступна", show_alert=True)
+        return await call.answer(tr(lang, "Эта машина сейчас недоступна", "Bu mashina hozir mavjud emas"),
+                                 show_alert=True)
 
     lines = [f"<b>🚗 {escape(car['name'])}</b>", ""]
     if car["transmission"] in TRANSMISSION:
-        lines.append(f"⚙️ Коробка: {TRANSMISSION[car['transmission']]}")
-    lines.append(f"💵 Цена: <b>{money(car['price_per_day'])}</b> / сутки")
+        lines.append(f"⚙️ {tr(lang, 'Коробка', 'Uzatmalar qutisi')}: {lbl(TRANSMISSION, car['transmission'], lang)}")
+    lines.append(f"💵 {tr(lang, 'Цена', 'Narxi')}: <b>{money(car['price_per_day'], lang)}</b> / "
+                 f"{tr(lang, 'сутки', 'kun')}")
     if car["deposit"]:
-        lines.append(f"🔒 Залог: {money(car['deposit'])} (возвращается)")
+        lines.append(f"🔒 {tr(lang, 'Залог', 'Garov')}: {money(car['deposit'], lang)} "
+                     f"({tr(lang, 'возвращается', 'qaytariladi')})")
     if car["description"]:
         lines += ["", escape(car["description"])]
     free = await nearest_free_day(car["id"])
     lines.append("")
     if free == today():
-        lines.append("🟢 Свободна с сегодняшнего дня")
+        lines.append(tr(lang, "🟢 Свободна с сегодняшнего дня", "🟢 Bugundan bo'sh"))
     elif free:
-        lines.append(f"🗓 Ближайшая свободная дата: {d(free.isoformat())}")
+        lines.append(tr(lang, f"🗓 Ближайшая свободная дата: {d(free.isoformat())}",
+                        f"🗓 Eng yaqin bo'sh sana: {d(free.isoformat())}"))
     else:
-        lines.append("🔴 В ближайшее время занята")
+        lines.append(tr(lang, "🔴 В ближайшее время занята", "🔴 Yaqin kunlarda band"))
 
     kb = InlineKeyboardBuilder()
     if free:
-        kb.button(text="📅 Забронировать", callback_data=CarViewCB(action="book", id=car["id"]))
-    kb.button(text="⬅️ Все машины", callback_data=CarViewCB(action="list"))
+        kb.button(text=tr(lang, "📅 Забронировать", "📅 Bron qilish"), callback_data=CarViewCB(action="book", id=car["id"]))
+    kb.button(text=tr(lang, "⬅️ Все машины", "⬅️ Barcha mashinalar"), callback_data=CarViewCB(action="list"))
     kb.adjust(1)
 
     text = "\n".join(lines)

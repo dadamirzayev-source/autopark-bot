@@ -18,6 +18,7 @@ from aiohttp import web
 
 from config import ADMIN_IDS, FILES_DIR, PANEL_HOST, PANEL_PORT, TZ
 from db import execute, fetchone
+from i18n import tr
 
 from . import api
 from .api import ApiError
@@ -47,10 +48,14 @@ def _ip(req: web.Request) -> str:
 
 def device_name(ua: str) -> str:
     m = re.search(r"\(([^)]*)\)", ua or "")
-    inside = m.group(1) if m else (ua or "неизвестно")
+    inside = m.group(1) if m else (ua or "?")
     parts = [x.strip() for x in inside.split(";")
              if x.strip() and x.strip() not in ("Linux", "U", "wv", "K", "x64", "Win64")]
-    return (", ".join(parts[:3]) or "неизвестно")[:80]
+    return (", ".join(parts[:3]) or "?")[:80]
+
+
+def _lang(req: web.Request) -> str:
+    return "uz" if req.headers.get("X-Lang") == "uz" else "ru"
 
 
 def _json(data, status=200):
@@ -94,12 +99,12 @@ class Panel:
         if not path.startswith("/api/"):
             return await handler(req)
         if req.method == "POST" and req.headers.get("X-Requested-With") != "autopark":
-            return _json({"error": "Запрещено"}, 403)
+            return _json({"error": tr(_lang(req), "Запрещено", "Taqiqlangan")}, 403)
         if path in OPEN_PATHS:
             return await handler(req)
         s = await _session(req)
         if not s or s["status"] != "ok":
-            return _json({"error": "Нужно войти", "auth": True}, 401)
+            return _json({"error": tr(_lang(req), "Нужно войти", "Kirish kerak"), "auth": True}, 401)
         if not s["last_seen"] or s["last_seen"] < _ts(_now() - timedelta(minutes=5)):
             await execute("UPDATE sessions SET last_seen = ?, ip = ? WHERE id = ?", (_ts(_now()), _ip(req), s["id"]))
         try:
@@ -109,10 +114,10 @@ class Panel:
         except web.HTTPException:
             raise
         except (ValueError, KeyError, TypeError):
-            return _json({"error": "Неверный запрос"}, 400)
+            return _json({"error": tr(_lang(req), "Неверный запрос", "Noto'g'ri so'rov")}, 400)
         except Exception:
             logging.exception("Ошибка панели: %s %s", req.method, path)
-            return _json({"error": "Ошибка на сервере. Попробуйте ещё раз."}, 500)
+            return _json({"error": tr(_lang(req), "Ошибка на сервере. Попробуйте ещё раз.", "Serverda xatolik. Qaytadan urinib ko'ring.")}, 500)
 
     # ---------- вход ----------
     async def session(self, req):
@@ -123,7 +128,7 @@ class Panel:
         recent = await fetchone("SELECT COUNT(*) AS n FROM sessions WHERE status = 'pending' AND created_at > ?",
                                 (_ts(_now() - timedelta(minutes=PENDING_MIN)),))
         if recent["n"] >= 5:
-            return _json({"error": "Слишком много попыток входа. Подождите 10 минут."}, 429)
+            return _json({"error": tr(_lang(req), "Слишком много попыток входа. Подождите 10 минут.", "Kirishga urinishlar juda ko'p. 10 daqiqa kuting.")}, 429)
         token = secrets.token_urlsafe(32)
         dev = device_name(req.headers.get("User-Agent", ""))
         sid = await execute(
@@ -147,6 +152,7 @@ class Panel:
 
     # ---------- файлы ----------
     async def _read_photos(self, req) -> tuple[dict, list[bytes]]:
+        lang = _lang(req)
         fields, photos = {}, []
         reader = await req.multipart()
         while True:
@@ -156,11 +162,11 @@ class Panel:
             if part.filename:
                 data = await part.read(decode=False)
                 if len(data) > MAX_PHOTO:
-                    raise ApiError("Фото слишком большое (больше 15 МБ)")
+                    raise ApiError(tr(lang, "Фото слишком большое (больше 15 МБ)", "Rasm juda katta (15 MB dan ortiq)"))
                 if data and data.startswith(IMAGE_MAGIC):
                     photos.append(data)
                 elif data:
-                    raise ApiError("Можно загружать только фото")
+                    raise ApiError(tr(lang, "Можно загружать только фото", "Faqat rasm yuklash mumkin"))
             else:
                 fields[part.name] = (await part.text())[:2000]
         return fields, photos
@@ -197,82 +203,82 @@ class Panel:
 
     # ---------- данные ----------
     async def meta(self, req):
-        return _json(await api.meta())
+        return _json(await api.meta(_lang(req)))
 
     async def dashboard(self, req):
-        return _json(await api.dashboard())
+        return _json(await api.dashboard(_lang(req)))
 
     async def bookings(self, req):
-        return _json(await api.bookings(req.query.get("view", "new")))
+        return _json(await api.bookings(req.query.get("view", "new"), _lang(req)))
 
     async def booking(self, req):
-        return _json(await api.booking(int(req.match_info["id"])))
+        return _json(await api.booking(int(req.match_info["id"]), _lang(req)))
 
     async def booking_action(self, req):
         data = await req.json()
-        return _json(await api.booking_action(int(req.match_info["id"]), str(data.get("action", "")), data))
+        return _json(await api.booking_action(int(req.match_info["id"]), str(data.get("action", "")), data, _lang(req)))
 
     async def booking_create(self, req):
-        return _json(await api.booking_create(await req.json()))
+        return _json(await api.booking_create(await req.json(), _lang(req)))
 
     async def act(self, req):
         bid = int(req.match_info["id"])
         fields, photos = await self._read_photos(req)
         kind = fields.get("kind", "")
         paths = [await self._save("acts", f"{bid}_{kind}_{uuid.uuid4().hex[:10]}.jpg", p) for p in photos[:12]]
-        await api.act_save(bid, kind, fields.get("mileage"), fields.get("fuel"), fields.get("note", ""), paths)
+        await api.act_save(bid, kind, fields.get("mileage"), fields.get("fuel"), fields.get("note", ""), paths, _lang(req))
         # Акт выдачи/приёма сразу меняет статус брони
         action = "issue" if kind == "issue" else "return"
         if fields.get("apply") == "1":
-            return _json(await api.booking_action(bid, action, {}))
-        return _json({"message": "Акт сохранён", "booking": await api.booking(bid)})
+            return _json(await api.booking_action(bid, action, {}, _lang(req)))
+        return _json({"message": tr(_lang(req), "Акт сохранён", "Dalolatnoma saqlandi"), "booking": await api.booking(bid, _lang(req))})
 
     async def cars(self, req):
-        return _json(await api.cars())
+        return _json(await api.cars(_lang(req)))
 
     async def car(self, req):
-        return _json(await api.car(int(req.match_info["id"])))
+        return _json(await api.car(int(req.match_info["id"]), _lang(req)))
 
     async def car_create(self, req):
-        return _json(await api.car_save(None, await req.json()))
+        return _json(await api.car_save(None, await req.json(), _lang(req)))
 
     async def car_update(self, req):
-        return _json(await api.car_save(int(req.match_info["id"]), await req.json()))
+        return _json(await api.car_save(int(req.match_info["id"]), await req.json(), _lang(req)))
 
     async def car_status(self, req):
         data = await req.json()
-        return _json(await api.car_status(int(req.match_info["id"]), str(data.get("status", ""))))
+        return _json(await api.car_status(int(req.match_info["id"]), str(data.get("status", "")), _lang(req)))
 
     async def car_photo(self, req):
         cid = int(req.match_info["id"])
         _, photos = await self._read_photos(req)
         if not photos:
-            raise ApiError("Выберите фото")
+            raise ApiError(tr(_lang(req), "Выберите фото", "Rasmni tanlang"))
         path = await self._save("cars", f"{cid}.jpg", photos[0])
-        return _json(await api.car_photo(cid, path))
+        return _json(await api.car_photo(cid, path, _lang(req)))
 
     async def clients(self, req):
-        return _json(await api.clients(req.query.get("q", ""), req.query.get("only", "")))
+        return _json(await api.clients(req.query.get("q", ""), req.query.get("only", ""), _lang(req)))
 
     async def client(self, req):
-        return _json(await api.client(int(req.match_info["id"])))
+        return _json(await api.client(int(req.match_info["id"]), _lang(req)))
 
     async def client_block(self, req):
         data = await req.json()
-        return _json(await api.client_block(int(req.match_info["id"]), bool(data.get("value"))))
+        return _json(await api.client_block(int(req.match_info["id"]), bool(data.get("value")), _lang(req)))
 
     async def client_message(self, req):
         data = await req.json()
-        return _json(await api.client_message(int(req.match_info["id"]), str(data.get("text", ""))))
+        return _json(await api.client_message(int(req.match_info["id"]), str(data.get("text", "")), _lang(req)))
 
     async def finance(self, req):
-        return _json(await api.finance(req.query.get("period", "month")))
+        return _json(await api.finance(req.query.get("period", "month"), _lang(req)))
 
     async def expense_add(self, req):
-        return _json(await api.expense_add(await req.json()))
+        return _json(await api.expense_add(await req.json(), _lang(req)))
 
     async def expense_delete(self, req):
-        return _json(await api.expense_delete(int(req.match_info["id"])))
+        return _json(await api.expense_delete(int(req.match_info["id"]), _lang(req)))
 
     # ---------- страницы ----------
     async def index(self, req):

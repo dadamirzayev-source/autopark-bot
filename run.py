@@ -8,7 +8,6 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 
 import notify
-from admin import build_myid_router
 from admin import build_router as build_admin_router
 from admin.filters import IsAdmin
 from admin.reminders import scheduler as admin_scheduler
@@ -16,6 +15,8 @@ from client import build_router as build_client_router
 from client.reminders import client_scheduler
 from config import ADMIN_IDS, BOT_TOKEN, FILES_DIR
 from db import init_db
+from i18n import LangMiddleware
+from lang_router import router as lang_router
 from web.server import start_web
 
 
@@ -38,9 +39,11 @@ async def main():
     client_router.callback_query.filter(IsAdmin(inverted=True))
 
     root = Router(name="root")
-    root.include_routers(build_myid_router(), build_admin_router(), client_router)
+    root.include_routers(lang_router, build_admin_router(), client_router)
 
     dp = Dispatcher()
+    dp.message.outer_middleware(LangMiddleware())
+    dp.callback_query.outer_middleware(LangMiddleware())
     dp["admin_bot"] = bot  # уведомления Шавкату тоже через этот бот
     dp.include_router(root)
 

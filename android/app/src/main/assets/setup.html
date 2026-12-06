@@ -18,12 +18,14 @@
 </head>
 <body>
   <div class="logo">🚗</div>
-  <h1>Автопарк</h1>
-  <div id="err" class="err" style="display:none">Не удалось открыть сервер. Проверьте интернет или адрес.</div>
+  <h1>Avtopark · Автопарк</h1>
+  <div id="err" class="err" style="display:none">Serverni ochib bo'lmadi. Internet yoki manzilni tekshiring.<br><br>
+    Не удалось открыть сервер. Проверьте интернет или адрес.</div>
+  <p>Server manzilini kiriting. Uni Telegram-botda «📱 Ilova» tugmasi orqali bilish mumkin.</p>
   <p>Введите адрес сервера. Его можно узнать в Telegram-боте: кнопка «📱 Приложение».</p>
   <input id="url" placeholder="1-2-3-4.sslip.io" autocapitalize="off" autocorrect="off" spellcheck="false">
-  <button class="main" onclick="Android.saveUrl(document.getElementById('url').value)">Подключиться</button>
-  <button class="sec" id="retry" style="display:none" onclick="Android.retry()">Повторить</button>
+  <button class="main" onclick="Android.saveUrl(document.getElementById('url').value)">Ulanish · Подключиться</button>
+  <button class="sec" id="retry" style="display:none" onclick="Android.retry()">Qaytadan · Повторить</button>
 <script>
   var cur = window.Android ? Android.getUrl() : "";
   document.getElementById("url").value = cur.replace(/^https:\/\//, "");

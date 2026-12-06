@@ -1,6 +1,6 @@
 {
-  "name": "Автопарк",
-  "short_name": "Автопарк",
+  "name": "Avtopark",
+  "short_name": "Avtopark",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#111827",

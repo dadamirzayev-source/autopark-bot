@@ -11,43 +11,50 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from admin.keyboards import BookingCB, ExtCB
 from config import ADMIN_IDS
 from db import execute, fetchone, find_bookings, get_booking
-from utils import BOOKING_STATUS, d, money, rent_days
+from i18n import both, lang_of, tr
+from utils import BOOKING_STATUS, d, days_word, lbl, money, rent_days
 
 from .dates import busy_ranges
 from .keyboards import BTN_MY, MyCB
 
 router = Router()
 
-CLIENT_STATUS = {**BOOKING_STATUS, "pending": "⏳ Ждёт подтверждения"}
+
+def client_status(code: str, lang: str) -> str:
+    if code == "pending":
+        return tr(lang, "⏳ Ждёт подтверждения", "⏳ Tasdiq kutilmoqda")
+    return lbl(BOOKING_STATUS, code, lang)
 
 
-def client_card(b: dict) -> str:
+def client_card(b: dict, lang: str) -> str:
     lines = [
-        f"<b>Бронь #{b['id']}</b> — {CLIENT_STATUS.get(b['status'], b['status'])}",
+        f"<b>{tr(lang, 'Бронь', 'Bron')} #{b['id']}</b> — {client_status(b['status'], lang)}",
         f"🚗 {escape(b['car_name'])}",
-        f"📅 {d(b['start_date'])} — {d(b['end_date'])} ({rent_days(b['start_date'], b['end_date'])} сут.)",
-        f"💵 Сумма: {money(b['total_price'])}",
+        f"📅 {d(b['start_date'])} — {d(b['end_date'])} ({rent_days(b['start_date'], b['end_date'])} {days_word(lang)})",
+        f"💵 {tr(lang, 'Сумма', 'Summa')}: {money(b['total_price'], lang)}",
     ]
     left = b["total_price"] - b["paid"]
+    paid_l = tr(lang, "Оплачено", "To'langan")
+    left_l = tr(lang, "К оплате", "To'lanishi kerak")
     if b["paid"]:
-        lines.append(f"✅ Оплачено: {money(b['paid'])}")
+        lines.append(f"✅ {paid_l}: {money(b['paid'], lang)}")
     if left > 0 and b["status"] in ("pending", "confirmed", "active", "completed"):
-        lines.append(f"💳 К оплате: {money(left)}")
+        lines.append(f"💳 {left_l}: {money(left, lang)}")
     if b["deposit"] and b["status"] in ("pending", "confirmed", "active"):
-        lines.append(f"🔒 Залог: {money(b['deposit'])}")
+        lines.append(f"🔒 {tr(lang, 'Залог', 'Garov')}: {money(b['deposit'], lang)}")
     return "\n".join(lines)
 
 
-async def _own_booking(call: CallbackQuery, booking_id: int) -> dict | None:
+async def _own_booking(call: CallbackQuery, booking_id: int, lang: str) -> dict | None:
     b = await get_booking(booking_id)
     if not b or b["tg_id"] != call.from_user.id:
-        await call.answer("Бронь не найдена", show_alert=True)
+        await call.answer(tr(lang, "Бронь не найдена", "Bron topilmadi"), show_alert=True)
         return None
     return b
 
 
-@router.message(F.text == BTN_MY)
-async def my_bookings(message: Message, state: FSMContext):
+@router.message(F.text.in_(both(BTN_MY)))
+async def my_bookings(message: Message, state: FSMContext, lang: str):
     await state.clear()
     client = await fetchone("SELECT id FROM clients WHERE tg_id = ?", (message.from_user.id,))
     rows = await find_bookings("b.client_id = ?", (client["id"],), order="b.id DESC") if client else []
@@ -55,71 +62,82 @@ async def my_bookings(message: Message, state: FSMContext):
     history = [b for b in rows if b["status"] not in ("pending", "confirmed", "active")][:5]
 
     if not rows:
-        return await message.answer("У вас пока нет броней. Нажмите «🚗 Выбрать машину».")
+        return await message.answer(tr(lang, "У вас пока нет броней. Нажмите «🚗 Выбрать машину».",
+                                       "Sizda hali bronlar yo'q. «🚗 Mashina tanlash» tugmasini bosing."))
 
     for b in current:
         kb = InlineKeyboardBuilder()
         if b["status"] == "pending":
-            kb.button(text="🚫 Отменить заявку", callback_data=MyCB(action="cancel", id=b["id"]))
+            kb.button(text=tr(lang, "🚫 Отменить заявку", "🚫 Arizani bekor qilish"),
+                      callback_data=MyCB(action="cancel", id=b["id"]))
         if b["status"] == "active":
-            kb.button(text="➕ Продлить аренду", callback_data=MyCB(action="ext", id=b["id"]))
-        await message.answer(client_card(b), reply_markup=kb.as_markup() if b["status"] in ("pending", "active") else None)
+            kb.button(text=tr(lang, "➕ Продлить аренду", "➕ Ijarani uzaytirish"),
+                      callback_data=MyCB(action="ext", id=b["id"]))
+        await message.answer(client_card(b, lang),
+                             reply_markup=kb.as_markup() if b["status"] in ("pending", "active") else None)
 
     if history:
-        lines = ["<b>История</b>"]
+        lines = [tr(lang, "<b>История</b>", "<b>Tarix</b>")]
         for b in history:
             lines.append(f"#{b['id']} {escape(b['car_name'])}, {d(b['start_date'])} — {d(b['end_date'])} · "
-                         f"{CLIENT_STATUS[b['status']]}")
+                         f"{client_status(b['status'], lang)}")
         await message.answer("\n".join(lines))
     elif not current:
-        await message.answer("Активных броней нет.")
+        await message.answer(tr(lang, "Активных броней нет.", "Faol bronlar yo'q."))
 
 
 @router.callback_query(MyCB.filter(F.action == "cancel"))
-async def cancel_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bot):
-    b = await _own_booking(call, callback_data.id)
+async def cancel_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bot, lang: str):
+    b = await _own_booking(call, callback_data.id, lang)
     if not b:
         return
     if b["status"] != "pending":
-        return await call.answer("Заявку уже обработали. Для отмены свяжитесь с владельцем.", show_alert=True)
+        return await call.answer(tr(lang, "Заявку уже обработали. Для отмены свяжитесь с владельцем.",
+                                    "Ariza allaqachon ko'rib chiqilgan. Bekor qilish uchun egasi bilan bog'laning."),
+                                 show_alert=True)
     await execute("UPDATE bookings SET status = 'cancelled' WHERE id = ?", (b["id"],))
-    await call.message.edit_text(f"🚫 Заявка #{b['id']} отменена.")
+    await call.message.edit_text(tr(lang, f"🚫 Заявка #{b['id']} отменена.", f"🚫 #{b['id']} ariza bekor qilindi."))
     await call.answer()
 
-    kb = InlineKeyboardBuilder()
-    kb.button(text="📄 Открыть", callback_data=BookingCB(action="open", id=b["id"]))
     for admin_id in ADMIN_IDS:
+        al = await lang_of(admin_id)
+        kb = InlineKeyboardBuilder()
+        kb.button(text=tr(al, "📄 Открыть", "📄 Ochish"), callback_data=BookingCB(action="open", id=b["id"]))
         with suppress(Exception):
             await admin_bot.send_message(
                 admin_id,
-                f"🚫 Клиент {escape(b['full_name'])} отменил заявку #{b['id']} "
-                f"({escape(b['car_name'])}, {d(b['start_date'])} — {d(b['end_date'])})",
+                tr(al, f"🚫 Клиент {escape(b['full_name'])} отменил заявку #{b['id']}",
+                   f"🚫 Mijoz {escape(b['full_name'])} #{b['id']} arizani bekor qildi")
+                + f" ({escape(b['car_name'])}, {d(b['start_date'])} — {d(b['end_date'])})",
                 reply_markup=kb.as_markup(),
             )
 
 
 @router.callback_query(MyCB.filter(F.action == "ext"))
-async def extend_ask(call: CallbackQuery, callback_data: MyCB):
-    b = await _own_booking(call, callback_data.id)
+async def extend_ask(call: CallbackQuery, callback_data: MyCB, lang: str):
+    b = await _own_booking(call, callback_data.id, lang)
     if not b:
         return
     if b["status"] != "active":
-        return await call.answer("Продлить можно только текущую аренду", show_alert=True)
+        return await call.answer(tr(lang, "Продлить можно только текущую аренду", "Faqat joriy ijarani uzaytirish mumkin"),
+                                 show_alert=True)
     kb = InlineKeyboardBuilder()
     for days in (1, 2, 3, 5, 7):
-        kb.button(text=f"+{days} дн.", callback_data=MyCB(action="extdays", id=b["id"], days=days))
+        kb.button(text=f"+{days} {tr(lang, 'дн.', 'kun')}", callback_data=MyCB(action="extdays", id=b["id"], days=days))
     kb.adjust(5)
     await call.message.answer(
-        f"На сколько дней продлить? Сейчас возврат {d(b['end_date'])}.", reply_markup=kb.as_markup()
-    )
+        tr(lang, f"На сколько дней продлить? Сейчас возврат {d(b['end_date'])}.",
+           f"Necha kunga uzaytiramiz? Hozir qaytarish sanasi: {d(b['end_date'])}."),
+        reply_markup=kb.as_markup())
     await call.answer()
 
 
 @router.callback_query(MyCB.filter(F.action == "extdays"))
-async def extend_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bot):
-    b = await _own_booking(call, callback_data.id)
+async def extend_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bot, lang: str):
+    b = await _own_booking(call, callback_data.id, lang)
     if not b or b["status"] != "active":
-        return await call.answer("Продлить можно только текущую аренду", show_alert=True)
+        return await call.answer(tr(lang, "Продлить можно только текущую аренду", "Faqat joriy ijarani uzaytirish mumkin"),
+                                 show_alert=True)
     days = callback_data.days
     old_end = date.fromisoformat(b["end_date"])
     new_end = old_end + timedelta(days=days)
@@ -129,30 +147,38 @@ async def extend_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bo
     if blocking:
         first = min(blocking)
         max_days = (first - old_end).days
-        msg = f"😔 С {d(first.isoformat())} машина уже забронирована."
-        msg += f" Можно продлить максимум на {max_days} дн." if max_days > 0 else " Продлить не получится."
+        msg = tr(lang, f"😔 С {d(first.isoformat())} машина уже забронирована.",
+                 f"😔 {d(first.isoformat())} dan mashina band qilingan.")
+        if max_days > 0:
+            msg += tr(lang, f" Можно продлить максимум на {max_days} дн.", f" Ko'pi bilan {max_days} kunga uzaytirish mumkin.")
+        else:
+            msg += tr(lang, " Продлить не получится.", " Uzaytirib bo'lmaydi.")
         return await call.message.edit_text(msg)
 
     car = await fetchone("SELECT price_per_day FROM cars WHERE id = ?", (b["car_id"],))
     extra = car["price_per_day"] * days
 
-    kb = InlineKeyboardBuilder()
-    kb.button(text="✅ Продлить", callback_data=ExtCB(action="ok", id=b["id"], days=days))
-    kb.button(text="❌ Отказать", callback_data=ExtCB(action="no", id=b["id"], days=days))
-    kb.adjust(2)
     for admin_id in ADMIN_IDS:
+        al = await lang_of(admin_id)
+        extra_l = tr(al, "Доплата", "Qo'shimcha to'lov")
+        kb = InlineKeyboardBuilder()
+        kb.button(text=tr(al, "✅ Продлить", "✅ Uzaytirish"), callback_data=ExtCB(action="ok", id=b["id"], days=days))
+        kb.button(text=tr(al, "❌ Отказать", "❌ Rad etish"), callback_data=ExtCB(action="no", id=b["id"], days=days))
+        kb.adjust(2)
         with suppress(Exception):
             await admin_bot.send_message(
                 admin_id,
-                f"➕ <b>Запрос на продление</b>\n\n"
-                f"Бронь #{b['id']} · {escape(b['car_name'])}\n"
+                tr(al, "➕ <b>Запрос на продление</b>", "➕ <b>Uzaytirish so'rovi</b>") + "\n\n"
+                f"{tr(al, 'Бронь', 'Bron')} #{b['id']} · {escape(b['car_name'])}\n"
                 f"👤 {escape(b['full_name'])}, {escape(b['phone'] or '—')}\n"
-                f"📅 Возврат: {d(b['end_date'])} → <b>{d(new_end.isoformat())}</b> (+{days} дн.)\n"
-                f"💵 Доплата: {money(extra)}",
+                f"📅 {tr(al, 'Возврат', 'Qaytarish')}: {d(b['end_date'])} → <b>{d(new_end.isoformat())}</b> "
+                f"(+{days} {tr(al, 'дн.', 'kun')})\n"
+                f"💵 {extra_l}: {money(extra, al)}",
                 reply_markup=kb.as_markup(),
             )
     await call.message.edit_text(
-        f"⏳ Запрос на продление до {d(new_end.isoformat())} отправлен владельцу.\n"
-        f"Доплата составит {money(extra)}. Ответ придёт сюда."
-    )
+        tr(lang, f"⏳ Запрос на продление до {d(new_end.isoformat())} отправлен владельцу.\n"
+                 f"Доплата составит {money(extra, lang)}. Ответ придёт сюда.",
+           f"⏳ {d(new_end.isoformat())} gacha uzaytirish so'rovi egasiga yuborildi.\n"
+           f"Qo'shimcha to'lov: {money(extra, lang)}. Javob shu yerga keladi."))
     await call.answer()

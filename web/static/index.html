@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111827">
-<title>Автопарк</title>
+<title>Avtopark · Автопарк</title>
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="icon" href="/static/icon-192.png">
 <style>
@@ -149,16 +149,17 @@ table.t th{color:var(--muted);font-weight:600;font-size:12px}
 
 <div id="app" class="hidden">
   <header>
-    <h1 id="title">Автопарк</h1>
-    <button class="icon-btn" id="refresh" title="Обновить">⟳</button>
+    <h1 id="title"></h1>
+    <button class="icon-btn" id="langBtn" title="Til / Язык">🌐</button>
+    <button class="icon-btn" id="refresh">⟳</button>
   </header>
   <main id="main"></main>
   <nav class="tabs" id="tabs">
-    <button data-tab="today"><span class="i">🏠</span>Сегодня</button>
-    <button data-tab="bookings"><span class="i">📋</span>Брони<span class="badge hidden" id="badge"></span></button>
-    <button data-tab="cars"><span class="i">🚗</span>Машины</button>
-    <button data-tab="finance"><span class="i">💰</span>Финансы</button>
-    <button data-tab="clients"><span class="i">👥</span>Клиенты</button>
+    <button data-tab="today"><span class="i">🏠</span><span class="l"></span></button>
+    <button data-tab="bookings"><span class="i">📋</span><span class="l"></span><span class="badge hidden" id="badge"></span></button>
+    <button data-tab="cars"><span class="i">🚗</span><span class="l"></span></button>
+    <button data-tab="finance"><span class="i">💰</span><span class="l"></span></button>
+    <button data-tab="clients"><span class="i">👥</span><span class="l"></span></button>
   </nav>
 </div>
 
@@ -167,28 +168,41 @@ table.t th{color:var(--muted);font-weight:600;font-size:12px}
 
 <script>
 "use strict";
+/* ============ язык ============ */
+let LANG = null;
+try { LANG = localStorage.getItem("ap_lang"); } catch (e) {}
+if (LANG !== "uz" && LANG !== "ru") LANG = null;
+const T = (ru, uz) => LANG === "uz" ? uz : ru;
+function setLang(l) {
+  LANG = l;
+  try { localStorage.setItem("ap_lang", l); } catch (e) {}
+  document.documentElement.lang = l;
+}
+
 /* ============ помощники ============ */
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const money = n => (Math.round(Number(n) || 0)).toLocaleString("ru-RU").replace(/ /g, " ") + " сум";
+const num = n => (Math.round(Number(n) || 0)).toLocaleString("ru-RU").replace(/ /g, " ");
+const money = n => num(n) + T(" сум", " so'm");
 const d = iso => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "—";
 const dm = iso => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) : "";
+const daysW = () => T("сут.", "kun");
 const fileUrl = p => "/api/file?p=" + encodeURIComponent(p);
 let META = null;
 
 class AuthError extends Error {}
 
 async function api(path, opts = {}) {
-  const o = { credentials: "same-origin", headers: {}, ...opts };
+  const o = { credentials: "same-origin", headers: {"X-Lang": LANG || "ru"}, ...opts };
   if (o.method === "POST") o.headers["X-Requested-With"] = "autopark";
   if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers["Content-Type"] = "application/json"; delete o.json; }
   let r;
   try { r = await fetch(path, o); }
-  catch (e) { throw new Error("Нет связи с сервером. Проверьте интернет."); }
+  catch (e) { throw new Error(T("Нет связи с сервером. Проверьте интернет.", "Server bilan aloqa yo'q. Internetni tekshiring.")); }
   let data = {};
   try { data = await r.json(); } catch (e) {}
   if (r.status === 401 && data.auth) { showLogin(); throw new AuthError("auth"); }
-  if (!r.ok) throw new Error(data.error || "Ошибка " + r.status);
+  if (!r.ok) throw new Error(data.error || T("Ошибка ", "Xatolik ") + r.status);
   return data;
 }
 
@@ -200,13 +214,13 @@ function toast(msg, err = false) {
 }
 function fail(e) { if (!(e instanceof AuthError)) toast(e.message || String(e), true); }
 
-function confirmBox(text, okText = "Да", danger = false) {
+function confirmBox(text, okText, danger = false) {
   return new Promise(res => {
     const bg = document.createElement("div");
     bg.className = "dialog-bg";
     bg.innerHTML = `<div class="dialog"><p>${esc(text)}</p><div class="btns2">
-      <button class="btn" data-a="no">Отмена</button>
-      <button class="btn ${danger ? "red" : "primary"}" data-a="ok">${esc(okText)}</button></div></div>`;
+      <button class="btn" data-a="no">${T("Отмена", "Bekor qilish")}</button>
+      <button class="btn ${danger ? "red" : "primary"}" data-a="ok">${esc(okText || T("Да", "Ha"))}</button></div></div>`;
     bg.onclick = e => {
       const a = e.target.dataset.a;
       if (a || e.target === bg) { bg.remove(); res(a === "ok"); }
@@ -216,22 +230,24 @@ function confirmBox(text, okText = "Да", danger = false) {
 }
 
 function loader() { return `<div class="loader"><div class="spin"></div></div>`; }
+const noIcon = s => String(s || "").replace(/^\S+\s/, "");
 
 function statusTag(b) {
-  if (b.overdue_days) return `<span class="tag t-red">Просрочка ${b.overdue_days} дн.</span>`;
-  return `<span class="tag t-${b.status}">${esc(b.status_text.replace(/^\S+\s/, ""))}</span>`;
+  if (b.overdue_days) return `<span class="tag t-red">${T("Просрочка", "Kechikish")} ${b.overdue_days} ${T("дн.", "kun")}</span>`;
+  return `<span class="tag t-${b.status}">${esc(noIcon(b.status_text))}</span>`;
 }
 
-function bookingItem(b) {
-  const right = b.debt > 0 && ["active", "completed"].includes(b.status)
-    ? `<div class="red">долг ${money(b.debt)}</div>` : `<div>${money(b.total)}</div>`;
+function bookingItem(b, amount) {
+  const right = amount !== undefined ? `<div>${money(amount)}</div>`
+    : (b.debt > 0 && ["active", "completed"].includes(b.status)
+      ? `<div class="red">${T("долг", "qarz")} ${money(b.debt)}</div>` : `<div>${money(b.total)}</div>`);
   return `<div class="item" data-booking="${b.id}">
     <div class="main"><div class="t">${esc(b.car_name)} · ${esc(b.client_name)}</div>
-    <div class="s">#${b.id} · ${dm(b.start_date)}–${dm(b.end_date)} · ${b.days} сут.</div></div>
+    <div class="s">#${b.id} · ${dm(b.start_date)}–${dm(b.end_date)} · ${b.days} ${daysW()}</div></div>
     <div class="r">${statusTag(b)}${right}</div></div>`;
 }
 
-function carStatusTag(c) { return `<span class="tag t-${c.status}">${esc(c.status_text.replace(/^\S+\s/, ""))}</span>`; }
+function carStatusTag(c) { return `<span class="tag t-${c.status}">${esc(noIcon(c.status_text))}</span>`; }
 
 /* клики по элементам списков */
 document.addEventListener("click", e => {
@@ -245,6 +261,18 @@ document.addEventListener("click", e => {
   if (img) return viewImage(img.dataset.view);
 });
 
+/* ============ выбор языка ============ */
+function showLangPicker(after) {
+  const el = $("#login");
+  $("#app").classList.add("hidden");
+  el.classList.remove("hidden");
+  el.innerHTML = `<div class="logo">🚗</div><h1>Avtopark · Автопарк</h1>
+    <p>Tilni tanlang<br>Выберите язык</p>
+    <button class="btn primary" data-l="uz">🇺🇿 O'zbekcha</button>
+    <button class="btn primary" data-l="ru">🇷🇺 Русский</button>`;
+  el.querySelectorAll("[data-l]").forEach(b => b.onclick = () => { setLang(b.dataset.l); after(); });
+}
+
 /* ============ вход ============ */
 let pollTimer;
 async function showLogin(state = "none") {
@@ -253,11 +281,14 @@ async function showLogin(state = "none") {
   const el = $("#login");
   el.classList.remove("hidden");
   clearInterval(pollTimer);
+  const changeUrl = window.Android ? `<button class="btn" style="background:#374151;color:#fff" onclick="Android.changeUrl()">${T("Сменить адрес сервера", "Server manzilini o'zgartirish")}</button>` : "";
+  const langBtn = `<button class="btn" style="background:#374151;color:#fff" id="loginLang">🌐 ${T("O'zbekcha", "Русский")}</button>`;
   if (state === "pending") {
-    el.innerHTML = `<div class="logo">📲</div><h1>Подтвердите вход</h1>
-      <p>Откройте Telegram — бот прислал запрос. Нажмите <b>«✅ Разрешить»</b>.</p>
+    el.innerHTML = `<div class="logo">📲</div><h1>${T("Подтвердите вход", "Kirishni tasdiqlang")}</h1>
+      <p>${T("Откройте Telegram — бот прислал запрос. Нажмите <b>«✅ Разрешить»</b>.",
+             "Telegramni oching — bot so'rov yubordi. <b>«✅ Ruxsat berish»</b> tugmasini bosing.")}</p>
       <div class="loader"><div class="spin"></div></div>
-      <button class="btn" id="cancelLogin">Отмена</button>`;
+      <button class="btn" id="cancelLogin">${T("Отмена", "Bekor qilish")}</button>`;
     $("#cancelLogin").onclick = async () => { await api("/api/logout", {method: "POST"}).catch(() => {}); showLogin(); };
     pollTimer = setInterval(async () => {
       try {
@@ -268,34 +299,51 @@ async function showLogin(state = "none") {
     }, 2000);
     return;
   }
-  el.innerHTML = `<div class="logo">🚗</div><h1>Автопарк</h1>
-    <p>${state === "denied" ? "⛔ Вход запрещён." : "Управление автопарком: брони, машины, деньги."}</p>
-    <p>Нажмите «Войти» — в Telegram придёт запрос на подтверждение.</p>
-    <button class="btn primary" id="doLogin">Войти</button>
-    ${window.Android ? `<button class="btn" style="background:#374151;color:#fff" onclick="Android.changeUrl()">Сменить адрес сервера</button>` : ""}`;
+  el.innerHTML = `<div class="logo">🚗</div><h1>${T("Автопарк", "Avtopark")}</h1>
+    <p>${state === "denied" ? T("⛔ Вход запрещён.", "⛔ Kirish taqiqlandi.")
+      : T("Управление автопарком: брони, машины, деньги.", "Avtoparkni boshqarish: bronlar, mashinalar, pul.")}</p>
+    <p>${T("Нажмите «Войти» — в Telegram придёт запрос на подтверждение.",
+           "«Kirish» ni bosing — Telegramga tasdiqlash so'rovi keladi.")}</p>
+    <button class="btn primary" id="doLogin">${T("Войти", "Kirish")}</button>${langBtn}${changeUrl}`;
   $("#doLogin").onclick = async () => {
     try { await api("/api/login", {method: "POST"}); showLogin("pending"); } catch (e) { fail(e); }
   };
+  $("#loginLang").onclick = () => { setLang(LANG === "uz" ? "ru" : "uz"); showLogin(state); };
 }
 
 async function start() {
   $("#login").classList.add("hidden");
   $("#app").classList.remove("hidden");
+  applyChrome();
   try { META = await api("/api/meta"); } catch (e) { return fail(e); }
   showTab(currentTab);
 }
 
 /* ============ вкладки ============ */
 let currentTab = "today";
-const TITLES = {today: "Сегодня", bookings: "Брони", cars: "Машины", finance: "Финансы", clients: "Клиенты"};
+const TITLES = () => ({today: T("Сегодня", "Bugun"), bookings: T("Брони", "Bronlar"), cars: T("Машины", "Mashinalar"),
+  finance: T("Финансы", "Moliya"), clients: T("Клиенты", "Mijozlar")});
 const RENDER = {};
+function applyChrome() {
+  const t = TITLES();
+  document.querySelectorAll("#tabs button").forEach(b => $(".l", b).textContent = t[b.dataset.tab]);
+  $("#title").textContent = t[currentTab];
+  $("#refresh").title = T("Обновить", "Yangilash");
+}
 $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); };
 $("#refresh").onclick = () => showTab(currentTab);
+$("#langBtn").onclick = async () => {
+  setLang(LANG === "uz" ? "ru" : "uz");
+  applyChrome();
+  try { META = await api("/api/meta"); } catch (e) {}
+  showTab(currentTab);
+  toast(T("Язык: русский", "Til: o'zbekcha"));
+};
 
 function showTab(tab) {
   currentTab = tab;
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  $("#title").textContent = TITLES[tab];
+  $("#title").textContent = TITLES()[tab];
   document.querySelectorAll(".fab").forEach(f => f.remove());
   $("#main").innerHTML = loader();
   window.scrollTo(0, 0);
@@ -315,30 +363,32 @@ function fab(text, fn) {
 RENDER.today = async () => {
   const x = await api("/api/dashboard");
   setBadge(x.pending);
-  const list = (items, empty) => items.length ? `<div class="list">${items.map(bookingItem).join("")}</div>` : `<div class="empty">${empty}</div>`;
+  const list = (items, empty) => items.length ? `<div class="list">${items.map(b => bookingItem(b)).join("")}</div>` : `<div class="empty">${empty}</div>`;
   $("#main").innerHTML = `
-    <div class="card"><h2>Машины</h2><div class="stats">
-      <div class="stat"><b class="green">${x.fleet.free}</b><span>Свободны</span></div>
-      <div class="stat"><b style="color:var(--blue)">${x.fleet.rented}</b><span>В аренде</span></div>
-      <div class="stat"><b style="color:var(--accent-d)">${x.fleet.repair}</b><span>Ремонт</span></div></div></div>
-    ${x.pending ? `<button class="btn primary" id="goNew">🆕 Новые заявки: ${x.pending}</button>` : ""}
-    ${x.overdue.length ? `<div class="group-title red">⏰ Просрочки возврата</div>${list(x.overdue, "")}` : ""}
-    <div class="group-title">⬆️ Выдать сегодня</div>${list(x.give, "Сегодня выдач нет")}
-    <div class="group-title">⬇️ Принять сегодня</div>${list(x.take, "Сегодня возвратов нет")}
-    <div class="card"><h2>Деньги</h2>
-      <div class="row"><span>Получено сегодня</span><b>${money(x.income_today)}</b></div>
-      <div class="row"><span>Доход с начала месяца</span><b>${money(x.month.income)}</b></div>
-      <div class="row"><span>Расходы с начала месяца</span><b>${money(x.month.expenses)}</b></div>
-      <div class="row"><span>Прибыль месяца</span><b class="${x.month.profit < 0 ? "red" : "green"}">${money(x.month.profit)}</b></div>
-      ${x.debtors ? `<div class="sep"></div><div class="row"><span>Должники: ${x.debtors}</span><b class="red">${money(x.debt_total)}</b></div>` : ""}
+    <div class="card"><h2>${T("Машины", "Mashinalar")}</h2><div class="stats">
+      <div class="stat"><b class="green">${x.fleet.free}</b><span>${T("Свободны", "Bo'sh")}</span></div>
+      <div class="stat"><b style="color:var(--blue)">${x.fleet.rented}</b><span>${T("В аренде", "Ijarada")}</span></div>
+      <div class="stat"><b style="color:var(--accent-d)">${x.fleet.repair}</b><span>${T("Ремонт", "Ta'mirda")}</span></div></div></div>
+    ${x.pending ? `<button class="btn primary" id="goNew">🆕 ${T("Новые заявки", "Yangi arizalar")}: ${x.pending}</button>` : ""}
+    ${x.overdue.length ? `<div class="group-title red">⏰ ${T("Просрочки возврата", "Qaytarish kechikkanlar")}</div>${list(x.overdue, "")}` : ""}
+    <div class="group-title">⬆️ ${T("Выдать сегодня", "Bugun berish")}</div>${list(x.give, T("Сегодня выдач нет", "Bugun berish yo'q"))}
+    <div class="group-title">⬇️ ${T("Принять сегодня", "Bugun qabul qilish")}</div>${list(x.take, T("Сегодня возвратов нет", "Bugun qaytarish yo'q"))}
+    <div class="card"><h2>${T("Деньги", "Pul")}</h2>
+      <div class="row"><span>${T("Получено сегодня", "Bugun olindi")}</span><b>${money(x.income_today)}</b></div>
+      <div class="row"><span>${T("Доход с начала месяца", "Oy boshidan daromad")}</span><b>${money(x.month.income)}</b></div>
+      <div class="row"><span>${T("Расходы с начала месяца", "Oy boshidan xarajatlar")}</span><b>${money(x.month.expenses)}</b></div>
+      <div class="row"><span>${T("Прибыль месяца", "Oylik foyda")}</span><b class="${x.month.profit < 0 ? "red" : "green"}">${money(x.month.profit)}</b></div>
+      ${x.debtors ? `<div class="sep"></div><div class="row"><span>${T("Должники", "Qarzdorlar")}: ${x.debtors}</span><b class="red">${money(x.debt_total)}</b></div>` : ""}
     </div>
-    ${x.docs.length ? `<div class="card"><h2>Документы и ТО</h2>${x.docs.map(w =>
+    ${x.docs.length ? `<div class="card"><h2>${T("Документы и ТО", "Hujjatlar va texxizmat")}</h2>${x.docs.map(w =>
       `<div class="item" style="padding:8px 0" data-car="${w.car_id}"><div class="main"><div class="t">${esc(w.car)}</div><div class="s" style="white-space:normal">${esc(w.text)}</div></div></div>`).join("")}</div>` : ""}
-    <button class="btn" id="logout" style="margin-top:20px">Выйти из приложения</button>`;
+    <button class="btn" id="logout" style="margin-top:20px">${T("Выйти из приложения", "Ilovadan chiqish")}</button>`;
   const g = $("#goNew");
   if (g) g.onclick = () => { bookingView = "new"; showTab("bookings"); };
   $("#logout").onclick = async () => {
-    if (await confirmBox("Выйти из приложения? Для входа снова понадобится подтверждение в Telegram.", "Выйти", true)) {
+    if (await confirmBox(T("Выйти из приложения? Для входа снова понадобится подтверждение в Telegram.",
+                           "Ilovadan chiqasizmi? Qayta kirish uchun Telegramda yana tasdiqlash kerak bo'ladi."),
+                         T("Выйти", "Chiqish"), true)) {
       await api("/api/logout", {method: "POST"}).catch(() => {}); showLogin();
     }
   };
@@ -346,18 +396,19 @@ RENDER.today = async () => {
 
 /* ---------- Брони ---------- */
 let bookingView = "new";
-const BVIEWS = [["new", "Новые"], ["today", "Сегодня"], ["tomorrow", "Завтра"], ["active", "В аренде"],
-  ["upcoming", "Предстоящие"], ["overdue", "Просрочки"], ["all", "Все"]];
+const BVIEWS = () => [["new", T("Новые", "Yangi")], ["today", T("Сегодня", "Bugun")], ["tomorrow", T("Завтра", "Ertaga")],
+  ["active", T("В аренде", "Ijarada")], ["upcoming", T("Предстоящие", "Kelgusi")], ["overdue", T("Просрочки", "Kechikkan")],
+  ["all", T("Все", "Hammasi")]];
 RENDER.bookings = async () => {
   const x = await api("/api/bookings?view=" + bookingView);
-  const chips = `<div class="chips">${BVIEWS.map(([k, t]) => `<button class="chip ${k === bookingView ? "on" : ""}" data-v="${k}">${t}</button>`).join("")}</div>`;
+  const chips = `<div class="chips">${BVIEWS().map(([k, t]) => `<button class="chip ${k === bookingView ? "on" : ""}" data-v="${k}">${t}</button>`).join("")}</div>`;
   const total = x.groups.reduce((a, g) => a + g.items.length, 0);
   const groups = x.groups.map(g => (g.title ? `<div class="group-title">${esc(g.title)} · ${g.items.length}</div>` : "") +
-    (g.items.length ? `<div class="list">${g.items.map(bookingItem).join("")}</div>` : (g.title ? `<div class="empty">Нет</div>` : ""))).join("");
-  $("#main").innerHTML = chips + (total ? groups : `<div class="empty">Ничего нет 👌</div>`);
+    (g.items.length ? `<div class="list">${g.items.map(b => bookingItem(b)).join("")}</div>` : (g.title ? `<div class="empty">${T("Нет", "Yo'q")}</div>` : ""))).join("");
+  $("#main").innerHTML = chips + (total ? groups : `<div class="empty">${T("Ничего нет 👌", "Hech narsa yo'q 👌")}</div>`);
   $("#main .chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { bookingView = c.dataset.v; showTab("bookings"); } };
   const chip = $("#main .chip.on"); if (chip) chip.scrollIntoView({inline: "center", block: "nearest"});
-  fab("+ Новая бронь", newBookingForm);
+  fab(T("+ Новая бронь", "+ Yangi bron"), newBookingForm);
 };
 
 /* ---------- Машины ---------- */
@@ -366,65 +417,69 @@ RENDER.cars = async () => {
   $("#main").innerHTML = x.items.length ? `<div class="list">${x.items.map(c => `
     <div class="item" data-car="${c.id}">
       ${c.photo ? `<img class="thumb" src="${fileUrl(c.photo)}&v=${Date.now() % 1e6}" alt="">` : `<div class="thumb">🚗</div>`}
-      <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.plate)} · ${money(c.price)}/сут${c.warnings.length ? " · ⚠️" : ""}</div></div>
-      <div class="r">${carStatusTag(c)}</div></div>`).join("")}</div>` : `<div class="empty">Машин пока нет. Добавьте первую.</div>`;
-  fab("+ Машина", () => carForm(null));
+      <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.plate)} · ${money(c.price)}/${T("сут", "kun")}${c.warnings.length ? " · ⚠️" : ""}</div></div>
+      <div class="r">${carStatusTag(c)}</div></div>`).join("")}</div>`
+    : `<div class="empty">${T("Машин пока нет. Добавьте первую.", "Hozircha mashina yo'q. Birinchisini qo'shing.")}</div>`;
+  fab(T("+ Машина", "+ Mashina"), () => carForm(null));
 };
 
 /* ---------- Финансы ---------- */
 let finPeriod = "month";
-const PERIODS = [["today", "Сегодня"], ["week", "7 дней"], ["month", "Месяц"], ["prev_month", "Прошлый месяц"], ["year", "Год"]];
+const PERIODS = () => [["today", T("Сегодня", "Bugun")], ["week", T("7 дней", "7 kun")], ["month", T("Месяц", "Oy")],
+  ["prev_month", T("Прошлый месяц", "O'tgan oy")], ["year", T("Год", "Yil")]];
 RENDER.finance = async () => {
   const x = await api("/api/finance?period=" + finPeriod);
   const carsRows = x.by_car.filter(r => r.income || r.expenses);
   $("#main").innerHTML = `
-    <div class="chips">${PERIODS.map(([k, t]) => `<button class="chip ${k === finPeriod ? "on" : ""}" data-p="${k}">${t}</button>`).join("")}</div>
+    <div class="chips">${PERIODS().map(([k, t]) => `<button class="chip ${k === finPeriod ? "on" : ""}" data-p="${k}">${t}</button>`).join("")}</div>
     <div class="card"><h2>${d(x.start)} — ${d(x.end)}</h2>
-      <div class="row"><span>Доход от аренды</span><b>${money(x.income)}</b></div>
-      <div class="row"><span>&nbsp;&nbsp;наличные</span><span>${money(x.cash)}</span></div>
-      <div class="row"><span>&nbsp;&nbsp;карта</span><span>${money(x.card)}</span></div>
-      <div class="row"><span>Расходы</span><b>${money(x.expenses)}</b></div>
+      <div class="row"><span>${T("Доход от аренды", "Ijaradan daromad")}</span><b>${money(x.income)}</b></div>
+      <div class="row"><span>&nbsp;&nbsp;${T("наличные", "naqd")}</span><span>${money(x.cash)}</span></div>
+      <div class="row"><span>&nbsp;&nbsp;${T("карта", "karta")}</span><span>${money(x.card)}</span></div>
+      <div class="row"><span>${T("Расходы", "Xarajatlar")}</span><b>${money(x.expenses)}</b></div>
       <div class="sep"></div>
-      <div class="row"><span>Прибыль</span><b class="big-money ${x.profit < 0 ? "red" : "green"}">${money(x.profit)}</b></div></div>
-    ${carsRows.length || x.general_expenses ? `<div class="card"><h2>По машинам</h2><table class="t">
-      <tr><th>Машина</th><th>Доход</th><th>Расход</th><th>Прибыль</th></tr>
+      <div class="row"><span>${T("Прибыль", "Foyda")}</span><b class="big-money ${x.profit < 0 ? "red" : "green"}">${money(x.profit)}</b></div></div>
+    ${carsRows.length || x.general_expenses ? `<div class="card"><h2>${T("По машинам", "Mashinalar bo'yicha")}</h2><table class="t">
+      <tr><th>${T("Машина", "Mashina")}</th><th>${T("Доход", "Daromad")}</th><th>${T("Расход", "Xarajat")}</th><th>${T("Прибыль", "Foyda")}</th></tr>
       ${carsRows.map(r => `<tr data-car="${r.id}"><td>${esc(r.name)}</td><td>${num(r.income)}</td><td>${num(r.expenses)}</td>
         <td class="${r.profit < 0 ? "red" : ""}">${num(r.profit)}</td></tr>`).join("")}
-      ${x.general_expenses ? `<tr><td class="muted">Общие расходы</td><td></td><td>${num(x.general_expenses)}</td><td class="red">−${num(x.general_expenses)}</td></tr>` : ""}
+      ${x.general_expenses ? `<tr><td class="muted">${T("Общие расходы", "Umumiy xarajatlar")}</td><td></td><td>${num(x.general_expenses)}</td><td class="red">−${num(x.general_expenses)}</td></tr>` : ""}
     </table></div>` : ""}
-    ${x.by_category.length ? `<div class="card"><h2>Расходы по видам</h2>${x.by_category.map(c =>
+    ${x.by_category.length ? `<div class="card"><h2>${T("Расходы по видам", "Xarajatlar turlari bo'yicha")}</h2>${x.by_category.map(c =>
       `<div class="row"><span>${esc(c.category)}</span><b>${money(c.total)}</b></div>`).join("")}</div>` : ""}
-    <div class="group-title">Расходы · ${x.expenses_list.length}</div>
-    ${x.expenses_list.length ? `<div class="list">${x.expenses_list.map(expenseItem).join("")}</div>` : `<div class="empty">Расходов за период нет</div>`}
-    <div class="group-title">❗ Должники · ${money(x.debtors.reduce((a, b) => a + b.debt, 0))}</div>
-    ${x.debtors.length ? `<div class="list">${x.debtors.map(bookingItem).join("")}</div>` : `<div class="empty">Должников нет 👌</div>`}
-    <div class="group-title">🔒 Залоги на руках · ${money(x.deposits_total)}</div>
-    ${x.deposits.length ? `<div class="list">${x.deposits.map(b => bookingItem(b).replace(`<div>${money(b.total)}</div>`, `<div>${money(b.deposit_held)}</div>`)).join("")}</div>` : `<div class="empty">Залогов нет</div>`}`;
+    <div class="group-title">${T("Расходы", "Xarajatlar")} · ${x.expenses_list.length}</div>
+    ${x.expenses_list.length ? `<div class="list">${x.expenses_list.map(expenseItem).join("")}</div>` : `<div class="empty">${T("Расходов за период нет", "Bu davrda xarajat yo'q")}</div>`}
+    <div class="group-title">❗ ${T("Должники", "Qarzdorlar")} · ${money(x.debtors.reduce((a, b) => a + b.debt, 0))}</div>
+    ${x.debtors.length ? `<div class="list">${x.debtors.map(b => bookingItem(b)).join("")}</div>` : `<div class="empty">${T("Должников нет 👌", "Qarzdorlar yo'q 👌")}</div>`}
+    <div class="group-title">🔒 ${T("Залоги на руках", "Qo'ldagi garovlar")} · ${money(x.deposits_total)}</div>
+    ${x.deposits.length ? `<div class="list">${x.deposits.map(b => bookingItem(b, b.deposit_held)).join("")}</div>` : `<div class="empty">${T("Залогов нет", "Garovlar yo'q")}</div>`}`;
   $("#main .chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { finPeriod = c.dataset.p; showTab("finance"); } };
-  $("#main").querySelectorAll("[data-exp]").forEach(el => el.onclick = async ev => {
-    ev.stopPropagation();
-    if (await confirmBox("Удалить этот расход?", "Удалить", true)) {
-      try { await api(`/api/expenses/${el.dataset.exp}/delete`, {method: "POST"}); toast("Удалено"); refreshTab(); } catch (e) { fail(e); }
-    }
-  });
-  fab("+ Расход", () => expenseForm(null));
+  bindExpenseDelete($("#main"), refreshTab);
+  fab(T("+ Расход", "+ Xarajat"), () => expenseForm(null, async () => refreshTab()));
 };
-const num = n => (Math.round(Number(n) || 0)).toLocaleString("ru-RU").replace(/ /g, " ");
 function expenseItem(e) {
   return `<div class="item"><div class="main"><div class="t">${esc(e.category)} · ${money(e.amount)}</div>
-    <div class="s">${d(e.date)}${e.car_name ? " · " + esc(e.car_name) : " · общий"}${e.note ? " · " + esc(e.note) : ""}</div></div>
+    <div class="s">${d(e.date)}${e.car_name ? " · " + esc(e.car_name) : " · " + T("общий", "umumiy")}${e.note ? " · " + esc(e.note) : ""}</div></div>
     <button class="chip" data-exp="${e.id}">✕</button></div>`;
+}
+function bindExpenseDelete(root, after) {
+  root.querySelectorAll("[data-exp]").forEach(el => el.onclick = async ev => {
+    ev.stopPropagation();
+    if (await confirmBox(T("Удалить этот расход?", "Bu xarajatni o'chirasizmi?"), T("Удалить", "O'chirish"), true)) {
+      try { await api(`/api/expenses/${el.dataset.exp}/delete`, {method: "POST"}); toast(T("Удалено", "O'chirildi")); after(); } catch (e) { fail(e); }
+    }
+  });
 }
 
 /* ---------- Клиенты ---------- */
 let clientQuery = "", clientOnly = "";
 RENDER.clients = async () => {
-  $("#main").innerHTML = `<input class="search" id="cq" placeholder="🔍 Имя или телефон" value="${esc(clientQuery)}">
-    <div class="chips"><button class="chip ${clientOnly ? "" : "on"}" data-o="">Все</button>
-    <button class="chip ${clientOnly === "black" ? "on" : ""}" data-o="black">⛔ Чёрный список</button></div>
+  $("#main").innerHTML = `<input class="search" id="cq" placeholder="🔍 ${T("Имя или телефон", "Ism yoki telefon")}" value="${esc(clientQuery)}">
+    <div class="chips"><button class="chip ${clientOnly ? "" : "on"}" data-o="">${T("Все", "Hammasi")}</button>
+    <button class="chip ${clientOnly === "black" ? "on" : ""}" data-o="black">⛔ ${T("Чёрный список", "Qora ro'yxat")}</button></div>
     <div id="clist">${loader()}</div>`;
   let t;
-  $("#cq").oninput = e => { clearTimeout(t); clientQuery = e.target.value; t = setTimeout(loadClients, 300); };
+  $("#cq").oninput = e => { clearTimeout(t); clientQuery = e.target.value; t = setTimeout(() => loadClients().catch(fail), 300); };
   $("#main .chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { clientOnly = c.dataset.o; showTab("clients"); } };
   await loadClients();
 };
@@ -432,8 +487,8 @@ async function loadClients() {
   const x = await api(`/api/clients?q=${encodeURIComponent(clientQuery)}&only=${clientOnly}`);
   $("#clist").innerHTML = x.items.length ? `<div class="list">${x.items.map(c => `
     <div class="item" data-client="${c.id}"><div class="thumb">${c.blacklisted ? "⛔" : "👤"}</div>
-    <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.phone || "без телефона")}${c.has_tg ? " · Telegram" : ""}</div></div></div>`).join("")}</div>`
-    : `<div class="empty">Никого не нашли</div>`;
+    <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.phone || T("без телефона", "telefonsiz"))}${c.has_tg ? " · Telegram" : ""}</div></div></div>`).join("")}</div>`
+    : `<div class="empty">${T("Никого не нашли", "Hech kim topilmadi")}</div>`;
 }
 
 /* ============ окна (поверх вкладок) ============ */
@@ -473,9 +528,18 @@ function viewImage(src) {
   history.pushState({viewer: 1}, "");
 }
 
+function moneyInput(el) {
+  el.oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, " "); };
+  el.dispatchEvent(new Event("input"));
+}
+function segPick(root, attr, cb) {
+  root.onclick = e => { const x = e.target.closest("button"); if (!x) return; cb(x.dataset[attr]);
+    root.querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
+}
+
 /* ---------- Бронь ---------- */
 async function openBooking(id) {
-  const body = openSheet("Бронь #" + id, loader());
+  const body = openSheet(T("Бронь", "Bron") + " #" + id, loader());
   try { renderBooking(body, await api("/api/bookings/" + id)); } catch (e) { fail(e); }
 }
 
@@ -483,45 +547,47 @@ function renderBooking(body, b) {
   const tel = b.phone ? `tel:${b.phone.replace(/[^\d+]/g, "")}` : "";
   const st = b.status;
   const acts = [];
-  if (st === "pending") acts.push(`<div class="btns2" style="margin-bottom:8px"><button class="btn green" data-a="accept">✅ Принять</button><button class="btn red" data-a="reject">❌ Отклонить</button></div>`);
-  if (st === "confirmed") acts.push(`<button class="btn dark" data-a="issue">🔑 Выдать машину</button>`);
-  if (st === "active") acts.push(`<button class="btn dark" data-a="return">🏁 Принять машину обратно</button>`);
-  if (["confirmed", "active", "completed"].includes(st) && b.debt > 0) acts.push(`<button class="btn primary" data-a="pay">💵 Записать оплату</button>`);
-  if (["confirmed", "active"].includes(st) && b.deposit_status === "none" && b.deposit > 0) acts.push(`<button class="btn" data-a="deposit_in">🔒 Залог принят</button>`);
-  if (b.deposit_held > 0 && ["active", "completed", "cancelled"].includes(st)) acts.push(`<button class="btn" data-a="deposit_out">↩️ Вернуть залог ${money(b.deposit_held)}</button>`);
-  if (["pending", "confirmed"].includes(st)) acts.push(`<button class="btn red" data-a="cancel">🚫 Отменить бронь</button>`);
+  if (st === "pending") acts.push(`<div class="btns2" style="margin-bottom:8px"><button class="btn green" data-a="accept">✅ ${T("Принять", "Qabul qilish")}</button><button class="btn red" data-a="reject">❌ ${T("Отклонить", "Rad etish")}</button></div>`);
+  if (st === "confirmed") acts.push(`<button class="btn dark" data-a="issue">🔑 ${T("Выдать машину", "Mashinani berish")}</button>`);
+  if (st === "active") acts.push(`<button class="btn dark" data-a="return">🏁 ${T("Принять машину обратно", "Mashinani qaytarib olish")}</button>`);
+  if (["confirmed", "active", "completed"].includes(st) && b.debt > 0) acts.push(`<button class="btn primary" data-a="pay">💵 ${T("Записать оплату", "To'lovni yozish")}</button>`);
+  if (["confirmed", "active"].includes(st) && b.deposit_status === "none" && b.deposit > 0) acts.push(`<button class="btn" data-a="deposit_in">🔒 ${T("Залог принят", "Garov olindi")}</button>`);
+  if (b.deposit_held > 0 && ["active", "completed", "cancelled"].includes(st)) acts.push(`<button class="btn" data-a="deposit_out">↩️ ${T("Вернуть залог", "Garovni qaytarish")} ${money(b.deposit_held)}</button>`);
+  if (["pending", "confirmed"].includes(st)) acts.push(`<button class="btn red" data-a="cancel">🚫 ${T("Отменить бронь", "Bronni bekor qilish")}</button>`);
 
-  const actHtml = b.acts.map(a => `<div class="card"><h3>${a.kind === "issue" ? "🔑 Акт выдачи" : "🏁 Акт приёма"}</h3>
+  const actHtml = b.acts.map(a => `<div class="card"><h3>${a.kind === "issue" ? "🔑 " + T("Акт выдачи", "Berish dalolatnomasi") : "🏁 " + T("Акт приёма", "Qabul dalolatnomasi")}</h3>
     <div class="s muted">${d(a.created_at)} ${a.created_at.slice(11, 16)}</div>
-    ${a.mileage != null ? `<div class="row"><span>Пробег</span><b>${num(a.mileage)} км</b></div>` : ""}
-    ${a.fuel ? `<div class="row"><span>Топливо</span><b>${esc(a.fuel)}</b></div>` : ""}
+    ${a.mileage != null ? `<div class="row"><span>${T("Пробег", "Probeg")}</span><b>${num(a.mileage)} ${T("км", "km")}</b></div>` : ""}
+    ${a.fuel ? `<div class="row"><span>${T("Топливо", "Yoqilg'i")}</span><b>${esc(a.fuel)}</b></div>` : ""}
     ${a.note ? `<div style="margin-top:4px">${esc(a.note)}</div>` : ""}
     ${a.photos.length ? `<div class="gallery">${a.photos.map(p => `<img src="${fileUrl(p)}" data-view="${fileUrl(p)}" alt="">`).join("")}</div>` : ""}</div>`).join("");
+
+  const docs = (id, pass, lic) => pass || lic ? `<div class="gallery">
+        ${pass ? `<img src="/api/clients/${id}/doc/passport" data-view="/api/clients/${id}/doc/passport" alt="">` : ""}
+        ${lic ? `<img src="/api/clients/${id}/doc/license" data-view="/api/clients/${id}/doc/license" alt="">` : ""}</div>` : "";
 
   body.innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h3 style="margin:0" data-car="${b.car_id}">🚗 ${esc(b.car_name)}</h3>${statusTag(b)}</div>
       <div class="muted">${esc(b.plate)}</div><div class="sep"></div>
-      <div class="row"><span>Даты</span><b>${d(b.start_date)} — ${d(b.end_date)}</b></div>
-      <div class="row"><span>Срок</span><b>${b.days} сут.</b></div>
-      ${b.comment ? `<div class="row"><span>Комментарий</span><b>${esc(b.comment)}</b></div>` : ""}
+      <div class="row"><span>${T("Даты", "Sanalar")}</span><b>${d(b.start_date)} — ${d(b.end_date)}</b></div>
+      <div class="row"><span>${T("Срок", "Muddat")}</span><b>${b.days} ${daysW()}</b></div>
+      ${b.comment ? `<div class="row"><span>${T("Комментарий", "Izoh")}</span><b>${esc(b.comment)}</b></div>` : ""}
     </div>
     <div class="card">
       <div class="item" style="padding:0;border:0" data-client="${b.client_id}"><div class="main">
-        <div class="t">👤 ${esc(b.client_name)} ${b.blacklisted ? '<span class="tag t-red">чёрный список</span>' : ""}</div>
-        <div class="s">${esc(b.phone || "без телефона")}</div></div><div class="r">›</div></div>
+        <div class="t">👤 ${esc(b.client_name)} ${b.blacklisted ? `<span class="tag t-red">${T("чёрный список", "qora ro'yxat")}</span>` : ""}</div>
+        <div class="s">${esc(b.phone || T("без телефона", "telefonsiz"))}</div></div><div class="r">›</div></div>
       <div class="btns2" style="margin-top:10px">
-        ${tel ? `<a class="btn" href="${tel}">📞 Позвонить</a>` : `<span></span>`}
-        ${b.has_tg ? `<button class="btn" data-a="msg">💬 Написать</button>` : `<span></span>`}</div>
-      ${b.has_passport || b.has_license ? `<div class="gallery">
-        ${b.has_passport ? `<img src="/api/clients/${b.client_id}/doc/passport" data-view="/api/clients/${b.client_id}/doc/passport" alt="Паспорт">` : ""}
-        ${b.has_license ? `<img src="/api/clients/${b.client_id}/doc/license" data-view="/api/clients/${b.client_id}/doc/license" alt="Права">` : ""}</div>` : ""}
+        ${tel ? `<a class="btn" href="${tel}">📞 ${T("Позвонить", "Qo'ng'iroq")}</a>` : `<span></span>`}
+        ${b.has_tg ? `<button class="btn" data-a="msg">💬 ${T("Написать", "Yozish")}</button>` : `<span></span>`}</div>
+      ${docs(b.client_id, b.has_passport, b.has_license)}
     </div>
-    <div class="card"><h2>Деньги</h2>
-      <div class="row"><span>Сумма</span><b>${money(b.total)}</b></div>
-      <div class="row"><span>Оплачено</span><b class="green">${money(b.paid)}</b></div>
-      ${b.debt > 0 ? `<div class="row"><span>${["active", "completed"].includes(st) ? "Долг" : "К оплате"}</span><b class="red">${money(b.debt)}</b></div>` : ""}
-      ${b.deposit ? `<div class="row"><span>Залог ${money(b.deposit)}</span><b>${esc(b.deposit_status_text)}</b></div>` : ""}
+    <div class="card"><h2>${T("Деньги", "Pul")}</h2>
+      <div class="row"><span>${T("Сумма", "Summa")}</span><b>${money(b.total)}</b></div>
+      <div class="row"><span>${T("Оплачено", "To'langan")}</span><b class="green">${money(b.paid)}</b></div>
+      ${b.debt > 0 ? `<div class="row"><span>${["active", "completed"].includes(st) ? T("Долг", "Qarz") : T("К оплате", "To'lanishi kerak")}</span><b class="red">${money(b.debt)}</b></div>` : ""}
+      ${b.deposit ? `<div class="row"><span>${T("Залог", "Garov")} ${money(b.deposit)}</span><b>${esc(b.deposit_status_text)}</b></div>` : ""}
       ${b.payments.length ? `<div class="sep"></div>${b.payments.map(p => `<div class="row"><span>${d(p.created_at)} · ${esc(p.kind)} · ${esc(p.method)}</span><b>${money(p.amount)}</b></div>`).join("")}` : ""}
     </div>
     ${actHtml}
@@ -532,11 +598,15 @@ function renderBooking(body, b) {
 
 async function bookingAction(body, b, a) {
   if (a === "issue" || a === "return") return actForm(body, b, a);
-  if (a === "pay" || a === "deposit_in") return payForm(body, b, a === "pay" ? "pay" : "deposit_in");
+  if (a === "pay" || a === "deposit_in") return payForm(body, b, a);
   if (a === "msg") return messageForm(b.client_id, b.client_name);
-  const q = {accept: "Подтвердить бронь? Клиенту придёт сообщение.", reject: "Отклонить заявку?",
-    cancel: "Отменить бронь? Клиенту придёт сообщение.", deposit_out: `Вы вернули клиенту залог ${money(b.deposit_held)}?`}[a];
-  if (q && !await confirmBox(q, "Да", a === "reject" || a === "cancel")) return;
+  const q = {
+    accept: T("Подтвердить бронь? Клиенту придёт сообщение.", "Bronni tasdiqlaysizmi? Mijozga xabar boradi."),
+    reject: T("Отклонить заявку?", "Arizani rad etasizmi?"),
+    cancel: T("Отменить бронь? Клиенту придёт сообщение.", "Bronni bekor qilasizmi? Mijozga xabar boradi."),
+    deposit_out: T("Вы вернули клиенту залог", "Mijozga garovni qaytardingizmi:") + " " + money(b.deposit_held) + "?",
+  }[a];
+  if (q && !await confirmBox(q, null, a === "reject" || a === "cancel")) return;
   try {
     const r = await api(`/api/bookings/${b.id}/action`, {method: "POST", json: {action: a}});
     toast(r.message); renderBooking(body, r.booking);
@@ -545,17 +615,15 @@ async function bookingAction(body, b, a) {
 
 function payForm(parentBody, b, kind) {
   const def = kind === "pay" ? b.debt : b.deposit;
-  const body = openSheet(kind === "pay" ? "Оплата аренды" : "Приём залога", `
-    <div class="card"><div class="muted">Бронь #${b.id} · ${esc(b.car_name)} · ${esc(b.client_name)}</div></div>
-    <label class="f"><span>Как получили деньги</span><div class="seg" id="pm">
-      <button class="on" data-m="cash">💵 Наличные</button><button data-m="card">💳 Карта</button></div></label>
-    <label class="f"><span>Сумма, сум</span><input class="in" id="pa" inputmode="numeric" value="${def || ""}"></label>
-    <button class="btn primary" id="psave">Сохранить</button>`);
+  const body = openSheet(kind === "pay" ? T("Оплата аренды", "Ijara to'lovi") : T("Приём залога", "Garovni qabul qilish"), `
+    <div class="card"><div class="muted">${T("Бронь", "Bron")} #${b.id} · ${esc(b.car_name)} · ${esc(b.client_name)}</div></div>
+    <label class="f"><span>${T("Как получили деньги", "Pul qanday olindi")}</span><div class="seg" id="pm">
+      <button class="on" data-m="cash">💵 ${T("Наличные", "Naqd")}</button><button data-m="card">💳 ${T("Карта", "Karta")}</button></div></label>
+    <label class="f"><span>${T("Сумма", "Summa")}, ${T("сум", "so'm")}</span><input class="in" id="pa" inputmode="numeric" value="${def || ""}"></label>
+    <button class="btn primary" id="psave">${T("Сохранить", "Saqlash")}</button>`);
   let method = "cash";
-  $("#pm", body).onclick = e => { const x = e.target.closest("button"); if (!x) return; method = x.dataset.m;
-    $("#pm", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
-  $("#pa", body).oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, " "); };
-  $("#pa", body).dispatchEvent(new Event("input"));
+  segPick($("#pm", body), "m", v => method = v);
+  moneyInput($("#pa", body));
   $("#psave", body).onclick = async e => {
     e.target.disabled = true;
     try {
@@ -568,20 +636,19 @@ function payForm(parentBody, b, kind) {
 
 function actForm(parentBody, b, kind) {
   const issue = kind === "issue";
-  const body = openSheet(issue ? "Выдача машины" : "Приём машины", `
-    <div class="card"><div class="t"><b>${esc(b.car_name)}</b> · ${esc(b.plate)}</div><div class="muted">${esc(b.client_name)} · бронь #${b.id}</div>
-    ${b.debt > 0 ? `<div class="red" style="margin-top:6px">Не оплачено: ${money(b.debt)}</div>` : ""}</div>
-    <label class="f"><span>Пробег, км</span><input class="in" id="am" inputmode="numeric" placeholder="например 85400"></label>
-    <label class="f"><span>Топливо</span><div class="seg" id="af">${META.fuel_levels.map(f => `<button data-f="${esc(f)}">${esc(f)}</button>`).join("")}</div></label>
-    <label class="f"><span>Фото машины (со всех сторон, царапины)</span>
+  const body = openSheet(issue ? T("Выдача машины", "Mashinani berish") : T("Приём машины", "Mashinani qabul qilish"), `
+    <div class="card"><div class="t"><b>${esc(b.car_name)}</b> · ${esc(b.plate)}</div><div class="muted">${esc(b.client_name)} · ${T("бронь", "bron")} #${b.id}</div>
+    ${b.debt > 0 ? `<div class="red" style="margin-top:6px">${T("Не оплачено", "To'lanmagan")}: ${money(b.debt)}</div>` : ""}</div>
+    <label class="f"><span>${T("Пробег, км", "Probeg, km")}</span><input class="in" id="am" inputmode="numeric" placeholder="85400"></label>
+    <label class="f"><span>${T("Топливо", "Yoqilg'i")}</span><div class="seg" id="af">${Object.entries(META.fuel_levels).map(([k, t]) => `<button data-f="${esc(k)}">${esc(t)}</button>`).join("")}</div></label>
+    <label class="f"><span>${T("Фото машины (со всех сторон, царапины)", "Mashina rasmlari (har tomondan, tirnalgan joylar)")}</span>
       <input type="file" id="ap" accept="image/*" multiple class="in"></label>
     <div class="gallery" id="apv"></div>
-    <label class="f" style="margin-top:12px"><span>Заметка</span><textarea class="in" id="an" placeholder="${issue ? "Царапина на заднем бампере…" : "Состояние, повреждения…"}"></textarea></label>
-    <button class="btn dark" id="asave">${issue ? "🔑 Сохранить акт и выдать" : "🏁 Сохранить акт и принять"}</button>
-    <button class="btn" id="askip">${issue ? "Выдать без акта" : "Принять без акта"}</button>`);
+    <label class="f" style="margin-top:12px"><span>${T("Заметка", "Izoh")}</span><textarea class="in" id="an" placeholder="${issue ? T("Царапина на заднем бампере…", "Orqa bamperda tirnalgan…") : T("Состояние, повреждения…", "Holati, shikastlar…")}"></textarea></label>
+    <button class="btn dark" id="asave">${issue ? "🔑 " + T("Сохранить акт и выдать", "Dalolatnomani saqlash va berish") : "🏁 " + T("Сохранить акт и принять", "Dalolatnomani saqlash va qabul qilish")}</button>
+    <button class="btn" id="askip">${issue ? T("Выдать без акта", "Dalolatnomasiz berish") : T("Принять без акта", "Dalolatnomasiz qabul qilish")}</button>`);
   let fuel = "";
-  $("#af", body).onclick = e => { const x = e.target.closest("button"); if (!x) return; fuel = x.dataset.f;
-    $("#af", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
+  segPick($("#af", body), "f", v => fuel = v);
   $("#ap", body).onchange = e => {
     $("#apv", body).innerHTML = [...e.target.files].map(f => `<img src="${URL.createObjectURL(f)}" alt="">`).join("");
   };
@@ -590,11 +657,11 @@ function actForm(parentBody, b, kind) {
     fd.append("kind", kind); fd.append("mileage", $("#am", body).value.replace(/\D/g, ""));
     fd.append("fuel", fuel); fd.append("note", $("#an", body).value); fd.append("apply", "1");
     [...$("#ap", body).files].slice(0, 12).forEach((f, i) => fd.append("photo" + i, f, f.name || "photo.jpg"));
-    e.target.disabled = true; e.target.textContent = "Загрузка…";
+    e.target.disabled = true; e.target.textContent = T("Загрузка…", "Yuklanmoqda…");
     try {
       const r = await api(`/api/bookings/${b.id}/act`, {method: "POST", body: fd});
       toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
-    } catch (err) { fail(err); e.target.disabled = false; e.target.textContent = "Повторить"; }
+    } catch (err) { fail(err); e.target.disabled = false; e.target.textContent = T("Повторить", "Qaytadan"); }
   };
   $("#askip", body).onclick = async () => {
     try {
@@ -605,10 +672,10 @@ function actForm(parentBody, b, kind) {
 }
 
 function messageForm(clientId, name) {
-  const body = openSheet("Сообщение клиенту", `
-    <div class="card"><div class="muted">Клиент: ${esc(name)}. Сообщение придёт ему в Telegram-бот.</div></div>
-    <label class="f"><textarea class="in" id="mt" placeholder="Текст сообщения"></textarea></label>
-    <button class="btn primary" id="ms">Отправить</button>`);
+  const body = openSheet(T("Сообщение клиенту", "Mijozga xabar"), `
+    <div class="card"><div class="muted">${T("Клиент", "Mijoz")}: ${esc(name)}. ${T("Сообщение придёт ему в Telegram-бот на его языке.", "Xabar unga Telegram-botda keladi.")}</div></div>
+    <label class="f"><textarea class="in" id="mt" placeholder="${T("Текст сообщения", "Xabar matni")}"></textarea></label>
+    <button class="btn primary" id="ms">${T("Отправить", "Yuborish")}</button>`);
   $("#ms", body).onclick = async e => {
     e.target.disabled = true;
     try { const r = await api(`/api/clients/${clientId}/message`, {method: "POST", json: {text: $("#mt", body).value}});
@@ -618,18 +685,18 @@ function messageForm(clientId, name) {
 
 function newBookingForm() {
   const cars = META.cars.filter(c => c.status !== "repair");
-  if (!cars.length) return toast("Сначала добавьте машину", true);
+  if (!cars.length) return toast(T("Сначала добавьте машину", "Avval mashina qo'shing"), true);
   const t = META.today;
-  const body = openSheet("Новая бронь", `
-    <label class="f"><span>Машина</span><select class="in" id="nc">${cars.map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(c.plate)} · ${num(c.price)}/сут</option>`).join("")}</select></label>
-    <label class="f"><span>Имя клиента</span><input class="in" id="nn"></label>
-    <label class="f"><span>Телефон</span><input class="in" id="np" inputmode="tel" value="+998 "></label>
-    <div class="btns2"><label class="f"><span>Получение</span><input class="in" type="date" id="ns" value="${t}" min="${t}"></label>
-    <label class="f"><span>Возврат</span><input class="in" type="date" id="ne" min="${t}"></label></div>
-    <label class="f"><span>Сумма, сум</span><input class="in" id="nt" inputmode="numeric"></label>
-    <label class="f"><span>Залог, сум</span><input class="in" id="nd" inputmode="numeric"></label>
-    <label class="f"><span>Комментарий</span><input class="in" id="nm"></label>
-    <button class="btn primary" id="nsave">Создать бронь</button>`);
+  const body = openSheet(T("Новая бронь", "Yangi bron"), `
+    <label class="f"><span>${T("Машина", "Mashina")}</span><select class="in" id="nc">${cars.map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(c.plate)} · ${num(c.price)}/${T("сут", "kun")}</option>`).join("")}</select></label>
+    <label class="f"><span>${T("Имя клиента", "Mijoz ismi")}</span><input class="in" id="nn"></label>
+    <label class="f"><span>${T("Телефон", "Telefon")}</span><input class="in" id="np" inputmode="tel" value="+998 "></label>
+    <div class="btns2"><label class="f"><span>${T("Получение", "Olish")}</span><input class="in" type="date" id="ns" value="${t}" min="${t}"></label>
+    <label class="f"><span>${T("Возврат", "Qaytarish")}</span><input class="in" type="date" id="ne" min="${t}"></label></div>
+    <label class="f"><span>${T("Сумма", "Summa")}, ${T("сум", "so'm")}</span><input class="in" id="nt" inputmode="numeric"></label>
+    <label class="f"><span>${T("Залог", "Garov")}, ${T("сум", "so'm")}</span><input class="in" id="nd" inputmode="numeric"></label>
+    <label class="f"><span>${T("Комментарий", "Izoh")}</span><input class="in" id="nm"></label>
+    <button class="btn primary" id="nsave">${T("Создать бронь", "Bron yaratish")}</button>`);
   const calc = () => {
     const c = cars.find(x => x.id == $("#nc", body).value);
     const s = $("#ns", body).value, e = $("#ne", body).value;
@@ -652,74 +719,69 @@ function newBookingForm() {
 
 /* ---------- Машина ---------- */
 async function openCar(id) {
-  const body = openSheet("Машина", loader());
+  const body = openSheet(T("Машина", "Mashina"), loader());
   try { renderCar(body, await api("/api/cars/" + id)); } catch (e) { fail(e); }
 }
 
 function renderCar(body, c) {
   body.innerHTML = `
     <label style="display:block;cursor:pointer">${c.photo ? `<img class="photo" src="${fileUrl(c.photo)}&v=${Date.now()}" alt="">`
-      : `<div class="photo-ph"><span style="font-size:36px">📷</span>Добавить фото</div>`}
+      : `<div class="photo-ph"><span style="font-size:36px">📷</span>${T("Добавить фото", "Rasm qo'shish")}</div>`}
       <input type="file" accept="image/*" id="cph" class="hidden"></label>
     <div class="card" style="margin-top:12px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h3 style="margin:0">${esc(c.name)}</h3>${carStatusTag(c)}</div>
       <div class="muted">${esc(c.plate)}${c.transmission ? " · " + esc(META.transmission[c.transmission]) : ""}</div>
       ${c.description ? `<div style="margin-top:6px">${esc(c.description)}</div>` : ""}
       <div class="sep"></div>
-      <div class="row"><span>Цена</span><b>${money(c.price)} / сутки</b></div>
-      <div class="row"><span>Залог</span><b>${money(c.deposit)}</b></div>
-      ${Object.entries(META.doc_fields).map(([k, t]) => `<div class="row"><span>${esc(t)}</span><b>до ${d(c[k])}</b></div>`).join("")}
+      <div class="row"><span>${T("Цена", "Narxi")}</span><b>${money(c.price)} / ${T("сутки", "kun")}</b></div>
+      <div class="row"><span>${T("Залог", "Garov")}</span><b>${money(c.deposit)}</b></div>
+      ${Object.entries(META.doc_fields).map(([k, t]) => `<div class="row"><span>${esc(t)}</span><b>${T("до ", "")}${d(c[k])}${T("", " gacha")}</b></div>`).join("")}
       ${c.warnings.map(w => `<div class="red" style="margin-top:4px">${esc(w)}</div>`).join("")}
     </div>
     <div class="seg" id="cst" style="margin-bottom:12px">${Object.entries(META.car_status).map(([k, t]) =>
       `<button data-s="${k}" class="${k === c.status ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
-    <button class="btn" id="cedit">✏️ Изменить данные</button>
-    <div class="card"><h2>Итого за всё время</h2>
-      <div class="row"><span>Доход</span><b>${money(c.income_total)}</b></div>
-      <div class="row"><span>Расходы</span><b>${money(c.expenses_total)}</b></div>
-      <div class="row"><span>Прибыль</span><b class="${c.income_total - c.expenses_total < 0 ? "red" : "green"}">${money(c.income_total - c.expenses_total)}</b></div></div>
-    <div class="group-title">Брони</div>
-    ${c.bookings.length ? `<div class="list">${c.bookings.map(bookingItem).join("")}</div>` : `<div class="empty">Нет текущих броней</div>`}
-    <div class="group-title" style="display:flex;justify-content:space-between;align-items:center">Расходы <button class="chip" id="cexp">+ Расход</button></div>
-    ${c.expenses.length ? `<div class="list">${c.expenses.map(expenseItem).join("")}</div>` : `<div class="empty">Расходов нет</div>`}
-    ${c.history.length ? `<div class="group-title">История аренд</div><div class="list">${c.history.map(bookingItem).join("")}</div>` : ""}`;
+    <button class="btn" id="cedit">✏️ ${T("Изменить данные", "Ma'lumotlarni o'zgartirish")}</button>
+    <div class="card"><h2>${T("Итого за всё время", "Butun davr uchun jami")}</h2>
+      <div class="row"><span>${T("Доход", "Daromad")}</span><b>${money(c.income_total)}</b></div>
+      <div class="row"><span>${T("Расходы", "Xarajatlar")}</span><b>${money(c.expenses_total)}</b></div>
+      <div class="row"><span>${T("Прибыль", "Foyda")}</span><b class="${c.income_total - c.expenses_total < 0 ? "red" : "green"}">${money(c.income_total - c.expenses_total)}</b></div></div>
+    <div class="group-title">${T("Брони", "Bronlar")}</div>
+    ${c.bookings.length ? `<div class="list">${c.bookings.map(b => bookingItem(b)).join("")}</div>` : `<div class="empty">${T("Нет текущих броней", "Joriy bronlar yo'q")}</div>`}
+    <div class="group-title" style="display:flex;justify-content:space-between;align-items:center">${T("Расходы", "Xarajatlar")} <button class="chip" id="cexp">+ ${T("Расход", "Xarajat")}</button></div>
+    ${c.expenses.length ? `<div class="list">${c.expenses.map(expenseItem).join("")}</div>` : `<div class="empty">${T("Расходов нет", "Xarajatlar yo'q")}</div>`}
+    ${c.history.length ? `<div class="group-title">${T("История аренд", "Ijaralar tarixi")}</div><div class="list">${c.history.map(b => bookingItem(b)).join("")}</div>` : ""}`;
 
+  const reload = async () => renderCar(body, await api("/api/cars/" + c.id));
   $("#cph", body).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     const fd = new FormData(); fd.append("photo", f, f.name || "car.jpg");
-    toast("Загружаю фото…");
-    try { renderCar(body, await api(`/api/cars/${c.id}/photo`, {method: "POST", body: fd})); toast("Фото сохранено"); } catch (err) { fail(err); }
+    toast(T("Загружаю фото…", "Rasm yuklanmoqda…"));
+    try { renderCar(body, await api(`/api/cars/${c.id}/photo`, {method: "POST", body: fd})); toast(T("Фото сохранено", "Rasm saqlandi")); } catch (err) { fail(err); }
   };
   $("#cst", body).onclick = async e => {
     const x = e.target.closest("button"); if (!x || x.dataset.s === c.status) return;
-    try { renderCar(body, await api(`/api/cars/${c.id}/status`, {method: "POST", json: {status: x.dataset.s}})); toast("Статус изменён"); } catch (err) { fail(err); }
+    try { renderCar(body, await api(`/api/cars/${c.id}/status`, {method: "POST", json: {status: x.dataset.s}})); toast(T("Статус изменён", "Holat o'zgartirildi")); } catch (err) { fail(err); }
   };
   $("#cedit", body).onclick = () => carForm(c, body);
-  $("#cexp", body).onclick = () => expenseForm(c.id, async () => renderCar(body, await api("/api/cars/" + c.id)));
-  body.querySelectorAll("[data-exp]").forEach(el => el.onclick = async ev => {
-    ev.stopPropagation();
-    if (await confirmBox("Удалить этот расход?", "Удалить", true)) {
-      try { await api(`/api/expenses/${el.dataset.exp}/delete`, {method: "POST"}); renderCar(body, await api("/api/cars/" + c.id)); } catch (err) { fail(err); }
-    }
-  });
+  $("#cexp", body).onclick = () => expenseForm(c.id, reload);
+  bindExpenseDelete(body, () => reload().catch(fail));
 }
 
 function carForm(c, parentBody) {
   const v = c || {name: "", plate: "", price: "", deposit: 0, transmission: "", description: "", status: "free",
     insurance_until: "", inspection_until: "", service_until: ""};
-  const body = openSheet(c ? "Изменить машину" : "Новая машина", `
-    <label class="f"><span>Название</span><input class="in" id="fn" value="${esc(v.name)}" placeholder="Chevrolet Cobalt белый"></label>
-    <label class="f"><span>Госномер</span><input class="in" id="fp" value="${esc(v.plate)}" placeholder="01 A 123 BC"></label>
-    <div class="btns2"><label class="f"><span>Цена за сутки</span><input class="in" id="fpr" inputmode="numeric" value="${v.price}"></label>
-    <label class="f"><span>Залог</span><input class="in" id="fd" inputmode="numeric" value="${v.deposit}"></label></div>
-    <label class="f"><span>Коробка</span><div class="seg" id="ft">${Object.entries(META.transmission).map(([k, t]) =>
+  const body = openSheet(c ? T("Изменить машину", "Mashinani o'zgartirish") : T("Новая машина", "Yangi mashina"), `
+    <label class="f"><span>${T("Название", "Nomi")}</span><input class="in" id="fn" value="${esc(v.name)}" placeholder="Chevrolet Cobalt"></label>
+    <label class="f"><span>${T("Госномер", "Davlat raqami")}</span><input class="in" id="fp" value="${esc(v.plate)}" placeholder="01 A 123 BC"></label>
+    <div class="btns2"><label class="f"><span>${T("Цена за сутки", "Kunlik narx")}</span><input class="in" id="fpr" inputmode="numeric" value="${v.price}"></label>
+    <label class="f"><span>${T("Залог", "Garov")}</span><input class="in" id="fd" inputmode="numeric" value="${v.deposit}"></label></div>
+    <label class="f"><span>${T("Коробка", "Uzatmalar qutisi")}</span><div class="seg" id="ft">${Object.entries(META.transmission).map(([k, t]) =>
       `<button data-t="${k}" class="${k === v.transmission ? "on" : ""}">${esc(t)}</button>`).join("")}</div></label>
-    <label class="f"><span>Описание для клиентов</span><textarea class="in" id="fds" placeholder="2023 год, кондиционер, расход 7 л/100 км">${esc(v.description)}</textarea></label>
-    ${Object.entries(META.doc_fields).map(([k, t]) => `<label class="f"><span>${esc(t)} до</span><input class="in" type="date" id="f_${k}" value="${v[k] || ""}"></label>`).join("")}
-    <button class="btn primary" id="fsave">Сохранить</button>`);
+    <label class="f"><span>${T("Описание для клиентов", "Mijozlar uchun tavsif")}</span><textarea class="in" id="fds" placeholder="${T("2023 год, кондиционер, расход 7 л/100 км", "2023-yil, konditsioner, 100 km ga 7 l")}">${esc(v.description)}</textarea></label>
+    ${Object.entries(META.doc_fields).map(([k, t]) => `<label class="f"><span>${esc(t)}${T(" до", " (gacha)")}</span><input class="in" type="date" id="f_${k}" value="${v[k] || ""}"></label>`).join("")}
+    <button class="btn primary" id="fsave">${T("Сохранить", "Saqlash")}</button>`);
   let trans = v.transmission;
-  $("#ft", body).onclick = e => { const x = e.target.closest("button"); if (!x) return; trans = x.dataset.t;
-    $("#ft", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
+  segPick($("#ft", body), "t", x => trans = x);
   $("#fsave", body).onclick = async e => {
     const data = {name: $("#fn", body).value, plate: $("#fp", body).value, price: $("#fpr", body).value.replace(/\D/g, ""),
       deposit: $("#fd", body).value.replace(/\D/g, "") || 0, transmission: trans, description: $("#fds", body).value, status: v.status};
@@ -728,7 +790,7 @@ function carForm(c, parentBody) {
     try {
       const r = await api(c ? `/api/cars/${c.id}` : "/api/cars", {method: "POST", json: data});
       META = await api("/api/meta");
-      toast("Сохранено");
+      toast(T("Сохранено", "Saqlandi"));
       await closeSheet();
       if (parentBody) renderCar(parentBody, r); else openCar(r.id);
     } catch (err) { fail(err); e.target.disabled = false; }
@@ -736,71 +798,76 @@ function carForm(c, parentBody) {
 }
 
 function expenseForm(carId, after) {
-  const body = openSheet("Новый расход", `
-    <label class="f"><span>Вид расхода</span><div class="seg" id="ec">${META.categories.map(c => `<button data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div></label>
-    <label class="f"><span>Сумма, сум</span><input class="in" id="ea" inputmode="numeric"></label>
-    <label class="f"><span>Машина</span><select class="in" id="ecar"><option value="">Общий расход (не на машину)</option>
+  const body = openSheet(T("Новый расход", "Yangi xarajat"), `
+    <label class="f"><span>${T("Вид расхода", "Xarajat turi")}</span><div class="seg" id="ec">${Object.entries(META.categories).map(([k, t]) => `<button data-c="${esc(k)}">${esc(t)}</button>`).join("")}</div></label>
+    <label class="f"><span>${T("Сумма", "Summa")}, ${T("сум", "so'm")}</span><input class="in" id="ea" inputmode="numeric"></label>
+    <label class="f"><span>${T("Машина", "Mashina")}</span><select class="in" id="ecar"><option value="">${T("Общий расход (не на машину)", "Umumiy xarajat (mashinaga emas)")}</option>
       ${META.cars.map(c => `<option value="${c.id}" ${c.id === carId ? "selected" : ""}>${esc(c.name)} · ${esc(c.plate)}</option>`).join("")}</select></label>
-    <label class="f"><span>Дата</span><input class="in" type="date" id="edt" value="${META.today}"></label>
-    <label class="f"><span>Заметка</span><input class="in" id="en" placeholder="например: замена масла"></label>
-    <button class="btn primary" id="esave">Сохранить</button>`);
+    <label class="f"><span>${T("Дата", "Sana")}</span><input class="in" type="date" id="edt" value="${META.today}"></label>
+    <label class="f"><span>${T("Заметка", "Izoh")}</span><input class="in" id="en" placeholder="${T("например: замена масла", "masalan: moy almashtirish")}"></label>
+    <button class="btn primary" id="esave">${T("Сохранить", "Saqlash")}</button>`);
   let cat = "";
-  $("#ec", body).onclick = e => { const x = e.target.closest("button"); if (!x) return; cat = x.dataset.c;
-    $("#ec", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
-  $("#ea", body).oninput = e => { e.target.value = e.target.value.replace(/\D/g, "").replace(/\B(?=(\d{3})+(?!\d))/g, " "); };
+  segPick($("#ec", body), "c", x => cat = x);
+  moneyInput($("#ea", body));
   $("#esave", body).onclick = async e => {
     e.target.disabled = true;
     try {
       const r = await api("/api/expenses", {method: "POST", json: {category: cat, amount: $("#ea", body).value.replace(/\D/g, ""),
         car_id: $("#ecar", body).value, date: $("#edt", body).value, note: $("#en", body).value}});
-      toast(r.message); closeSheet(); if (after) after().catch(fail);
+      toast(r.message); await closeSheet(); if (after) after().catch(fail);
     } catch (err) { fail(err); e.target.disabled = false; }
   };
 }
 
 /* ---------- Клиент ---------- */
 async function openClient(id) {
-  const body = openSheet("Клиент", loader());
+  const body = openSheet(T("Клиент", "Mijoz"), loader());
   try { renderClient(body, await api("/api/clients/" + id)); } catch (e) { fail(e); }
 }
 function renderClient(body, c) {
   const tel = c.phone ? `tel:${c.phone.replace(/[^\d+]/g, "")}` : "";
   body.innerHTML = `
-    <div class="card"><h3>👤 ${esc(c.name)}</h3><div class="muted">${esc(c.phone || "без телефона")}</div>
-      ${c.blacklisted ? `<div style="margin-top:6px"><span class="tag t-red">⛔ В чёрном списке</span></div>` : ""}
+    <div class="card"><h3>👤 ${esc(c.name)}</h3><div class="muted">${esc(c.phone || T("без телефона", "telefonsiz"))}</div>
+      ${c.blacklisted ? `<div style="margin-top:6px"><span class="tag t-red">⛔ ${T("В чёрном списке", "Qora ro'yxatda")}</span></div>` : ""}
       <div class="sep"></div>
-      <div class="row"><span>Аренд</span><b>${c.rentals}</b></div>
-      <div class="row"><span>Оплачено всего</span><b>${money(c.paid_total)}</b></div>
-      ${c.debt_total ? `<div class="row"><span>Долг</span><b class="red">${money(c.debt_total)}</b></div>` : ""}
+      <div class="row"><span>${T("Аренд", "Ijaralar")}</span><b>${c.rentals}</b></div>
+      <div class="row"><span>${T("Оплачено всего", "Jami to'langan")}</span><b>${money(c.paid_total)}</b></div>
+      ${c.debt_total ? `<div class="row"><span>${T("Долг", "Qarz")}</span><b class="red">${money(c.debt_total)}</b></div>` : ""}
       ${c.has_passport || c.has_license ? `<div class="gallery">
-        ${c.has_passport ? `<img src="/api/clients/${c.id}/doc/passport" data-view="/api/clients/${c.id}/doc/passport" alt="Паспорт">` : ""}
-        ${c.has_license ? `<img src="/api/clients/${c.id}/doc/license" data-view="/api/clients/${c.id}/doc/license" alt="Права">` : ""}</div>` : ""}
+        ${c.has_passport ? `<img src="/api/clients/${c.id}/doc/passport" data-view="/api/clients/${c.id}/doc/passport" alt="">` : ""}
+        ${c.has_license ? `<img src="/api/clients/${c.id}/doc/license" data-view="/api/clients/${c.id}/doc/license" alt="">` : ""}</div>` : ""}
     </div>
     <div class="btns2" style="margin-bottom:8px">
-      ${tel ? `<a class="btn" href="${tel}">📞 Позвонить</a>` : "<span></span>"}
-      ${c.has_tg ? `<button class="btn" id="cmsg">💬 Написать</button>` : "<span></span>"}</div>
-    <button class="btn ${c.blacklisted ? "" : "red"}" id="cblk">${c.blacklisted ? "✅ Убрать из чёрного списка" : "⛔ В чёрный список"}</button>
-    <div class="group-title">Брони</div>
-    ${c.bookings.length ? `<div class="list">${c.bookings.map(bookingItem).join("")}</div>` : `<div class="empty">Броней нет</div>`}`;
+      ${tel ? `<a class="btn" href="${tel}">📞 ${T("Позвонить", "Qo'ng'iroq")}</a>` : "<span></span>"}
+      ${c.has_tg ? `<button class="btn" id="cmsg">💬 ${T("Написать", "Yozish")}</button>` : "<span></span>"}</div>
+    <button class="btn ${c.blacklisted ? "" : "red"}" id="cblk">${c.blacklisted ? "✅ " + T("Убрать из чёрного списка", "Qora ro'yxatdan chiqarish") : "⛔ " + T("В чёрный список", "Qora ro'yxatga")}</button>
+    <div class="group-title">${T("Брони", "Bronlar")}</div>
+    ${c.bookings.length ? `<div class="list">${c.bookings.map(b => bookingItem(b)).join("")}</div>` : `<div class="empty">${T("Броней нет", "Bronlar yo'q")}</div>`}`;
   const m = $("#cmsg", body); if (m) m.onclick = () => messageForm(c.id, c.name);
   $("#cblk", body).onclick = async () => {
-    if (!c.blacklisted && !await confirmBox("Добавить клиента в чёрный список? Он не сможет бронировать через бот.", "Добавить", true)) return;
+    if (!c.blacklisted && !await confirmBox(T("Добавить клиента в чёрный список? Он не сможет бронировать через бот.",
+        "Mijozni qora ro'yxatga qo'shasizmi? U bot orqali bron qila olmaydi."), T("Добавить", "Qo'shish"), true)) return;
     try { renderClient(body, await api(`/api/clients/${c.id}/block`, {method: "POST", json: {value: !c.blacklisted}})); } catch (e) { fail(e); }
   };
 }
 
 /* ============ запуск ============ */
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !stack.length) refreshTab(); });
-(async () => {
+async function boot() {
+  if (!LANG) return showLangPicker(boot);
+  document.documentElement.lang = LANG;
   try {
     const s = await api("/api/session");
     if (s.state === "ok") start(); else showLogin(s.state);
   } catch (e) {
-    document.body.innerHTML = `<div class="login"><div class="logo">📡</div><h1>Нет связи</h1><p>${esc(e.message)}</p>
-      <button class="btn primary" onclick="location.reload()">Повторить</button>
-      ${window.Android ? `<button class="btn" onclick="Android.changeUrl()">Сменить адрес сервера</button>` : ""}</div>`;
+    const el = $("#login");
+    el.classList.remove("hidden");
+    el.innerHTML = `<div class="logo">📡</div><h1>${T("Нет связи", "Aloqa yo'q")}</h1><p>${esc(e.message)}</p>
+      <button class="btn primary" onclick="location.reload()">${T("Повторить", "Qaytadan")}</button>
+      ${window.Android ? `<button class="btn" onclick="Android.changeUrl()">${T("Сменить адрес сервера", "Server manzilini o'zgartirish")}</button>` : ""}`;
   }
-})();
+}
+boot();
 </script>
 </body>
 </html>

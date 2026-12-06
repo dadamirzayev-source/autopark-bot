@@ -1,7 +1,12 @@
-"""Операции с бронями для приложения: те же правила и уведомления клиенту, что и в боте."""
+"""Операции с бронями — общие для бота Шавката и приложения.
+
+lang — язык того, кто нажал (Шавкат): на нём возвращаются ответы и ошибки.
+Клиенту сообщения уходят на его собственном языке.
+"""
 from html import escape
 
-from db import execute, fetchone, find_conflict, get_booking, get_or_create_client
+from db import execute, fetchone, find_conflict, get_booking
+from i18n import tr
 from notify import send_to_client
 from utils import d, money, now_str, rent_days
 
@@ -10,155 +15,194 @@ class ServiceError(Exception):
     pass
 
 
-async def _booking(booking_id: int) -> dict:
+async def _booking(booking_id: int, lang: str) -> dict:
     b = await get_booking(booking_id)
     if not b:
-        raise ServiceError("Бронь не найдена")
+        raise ServiceError(tr(lang, "Бронь не найдена", "Bron topilmadi"))
     return b
 
 
-async def accept(booking_id: int) -> str:
-    b = await _booking(booking_id)
+def _busy_msg(conflict: dict, lang: str) -> str:
+    return tr(lang, f"Машина уже занята бронью #{conflict['id']}", f"Mashina #{conflict['id']} bron bilan band") + \
+        f" ({d(conflict['start_date'])} — {d(conflict['end_date'])})"
+
+
+async def accept(booking_id: int, lang: str = "ru") -> str:
+    b = await _booking(booking_id, lang)
     if b["status"] != "pending":
-        raise ServiceError("Эта бронь уже обработана")
+        raise ServiceError(tr(lang, "Эта бронь уже обработана", "Bu bron allaqachon ko'rib chiqilgan"))
     conflict = await find_conflict(b["car_id"], b["start_date"], b["end_date"], b["id"])
     if conflict:
-        raise ServiceError(f"Машина уже занята бронью #{conflict['id']} "
-                           f"({d(conflict['start_date'])} — {d(conflict['end_date'])})")
+        raise ServiceError(_busy_msg(conflict, lang))
     await execute("UPDATE bookings SET status = 'confirmed' WHERE id = ?", (b["id"],))
-    await send_to_client(
-        b["tg_id"],
-        f"✅ Ваша бронь #{b['id']} подтверждена!\n\n"
-        f"🚗 {escape(b['car_name'])}\n📅 {d(b['start_date'])} — {d(b['end_date'])}\n"
-        f"💵 Сумма: {money(b['total_price'])}"
-        + (f"\n🔒 Залог: {money(b['deposit'])}" if b["deposit"] else "")
-        + "\n\nОплата при получении машины (наличные или перевод на карту).",
-    )
-    return "Бронь подтверждена"
+
+    def msg(cl):
+        dep = (tr(cl, f"\n🔒 Залог: {money(b['deposit'], cl)}", f"\n🔒 Garov: {money(b['deposit'], cl)}")
+               if b["deposit"] else "")
+        return (tr(cl, f"✅ Ваша бронь #{b['id']} подтверждена!", f"✅ #{b['id']} broningiz tasdiqlandi!") + "\n\n"
+                f"🚗 {escape(b['car_name'])}\n📅 {d(b['start_date'])} — {d(b['end_date'])}\n"
+                f"💵 {tr(cl, 'Сумма', 'Summa')}: {money(b['total_price'], cl)}" + dep + "\n\n"
+                + tr(cl, "Оплата при получении машины (наличные или перевод на карту).",
+                     "To'lov mashinani olganda (naqd yoki kartaga o'tkazma)."))
+    await send_to_client(b["tg_id"], msg)
+    return tr(lang, "Бронь подтверждена, клиенту отправлено уведомление", "Bron tasdiqlandi, mijozga xabar yuborildi")
 
 
-async def reject(booking_id: int) -> str:
-    b = await _booking(booking_id)
+async def reject(booking_id: int, lang: str = "ru") -> str:
+    b = await _booking(booking_id, lang)
     if b["status"] != "pending":
-        raise ServiceError("Эта бронь уже обработана")
+        raise ServiceError(tr(lang, "Эта бронь уже обработана", "Bu bron allaqachon ko'rib chiqilgan"))
     await execute("UPDATE bookings SET status = 'rejected' WHERE id = ?", (b["id"],))
-    await send_to_client(
-        b["tg_id"],
-        f"😔 К сожалению, бронь #{b['id']} ({escape(b['car_name'])}, "
-        f"{d(b['start_date'])} — {d(b['end_date'])}) не подтверждена.\n"
-        "Выберите другие даты или машину, либо свяжитесь с владельцем.",
-    )
-    return "Бронь отклонена"
+    info = f"({escape(b['car_name'])}, {d(b['start_date'])} — {d(b['end_date'])})"
+    await send_to_client(b["tg_id"], lambda cl: tr(
+        cl, f"😔 К сожалению, бронь #{b['id']} {info} не подтверждена.\n"
+            "Выберите другие даты или машину, либо свяжитесь с владельцем.",
+        f"😔 Afsuski, #{b['id']} bron {info} tasdiqlanmadi.\n"
+        "Boshqa sana yoki mashinani tanlang yoki egasi bilan bog'laning."))
+    return tr(lang, "Бронь отклонена", "Bron rad etildi")
 
 
-async def cancel(booking_id: int) -> str:
-    b = await _booking(booking_id)
+async def cancel(booking_id: int, lang: str = "ru") -> str:
+    b = await _booking(booking_id, lang)
     if b["status"] not in ("pending", "confirmed"):
-        raise ServiceError("Отменить можно только бронь, по которой машина ещё не выдана")
+        raise ServiceError(tr(lang, "Отменить можно только бронь, по которой машина ещё не выдана",
+                              "Faqat mashina hali berilmagan bronni bekor qilish mumkin"))
     await execute("UPDATE bookings SET status = 'cancelled' WHERE id = ?", (b["id"],))
-    await send_to_client(b["tg_id"], f"🚫 Бронь #{b['id']} ({escape(b['car_name'])}) отменена.")
-    return "Бронь отменена"
+    await send_to_client(b["tg_id"], lambda cl: tr(
+        cl, f"🚫 Бронь #{b['id']} ({escape(b['car_name'])}) отменена.",
+        f"🚫 #{b['id']} bron ({escape(b['car_name'])}) bekor qilindi."))
+    return tr(lang, "Бронь отменена", "Bron bekor qilindi")
 
 
-async def issue(booking_id: int) -> str:
-    b = await _booking(booking_id)
+async def issue(booking_id: int, lang: str = "ru") -> str:
+    b = await _booking(booking_id, lang)
     if b["status"] != "confirmed":
-        raise ServiceError("Выдать можно только подтверждённую бронь")
+        raise ServiceError(tr(lang, "Выдать можно только подтверждённую бронь", "Faqat tasdiqlangan bron bo'yicha berish mumkin"))
     busy = await fetchone(
-        "SELECT id FROM bookings WHERE car_id = ? AND status = 'active' AND id != ?",
-        (b["car_id"], b["id"]),
-    )
+        "SELECT id FROM bookings WHERE car_id = ? AND status = 'active' AND id != ?", (b["car_id"], b["id"]))
     if busy:
-        raise ServiceError(f"Машина ещё не возвращена по брони #{busy['id']}")
+        raise ServiceError(tr(lang, f"Машина ещё не возвращена по брони #{busy['id']}",
+                              f"Mashina #{busy['id']} bron bo'yicha hali qaytarilmagan"))
     await execute("UPDATE bookings SET status = 'active' WHERE id = ?", (b["id"],))
     await execute("UPDATE cars SET status = 'rented' WHERE id = ?", (b["car_id"],))
-    await send_to_client(
-        b["tg_id"],
-        f"🔑 Машина {escape(b['car_name'])} выдана. Счастливого пути!\n"
-        f"Вернуть нужно {d(b['end_date'])}.",
-    )
+    await send_to_client(b["tg_id"], lambda cl: tr(
+        cl, f"🔑 Машина {escape(b['car_name'])} выдана. Счастливого пути!\nВернуть нужно {d(b['end_date'])}.",
+        f"🔑 {escape(b['car_name'])} mashinasi berildi. Oq yo'l!\nQaytarish sanasi: {d(b['end_date'])}."))
     debt = b["total_price"] - b["paid"]
-    return "Машина выдана" + (f". Не оплачено {money(debt)}" if debt > 0 else "")
+    res = tr(lang, "Машина выдана", "Mashina berildi")
+    if debt > 0:
+        res += tr(lang, f". Внимание: не оплачено {money(debt, lang)}", f". Diqqat: {money(debt, lang)} to'lanmagan")
+    return res
 
 
-async def return_car(booking_id: int) -> str:
-    b = await _booking(booking_id)
+async def return_car(booking_id: int, lang: str = "ru") -> str:
+    b = await _booking(booking_id, lang)
     if b["status"] != "active":
-        raise ServiceError("Эта бронь не в аренде")
+        raise ServiceError(tr(lang, "Эта бронь не в аренде", "Bu bron ijarada emas"))
     await execute("UPDATE bookings SET status = 'completed' WHERE id = ?", (b["id"],))
     await execute("UPDATE cars SET status = 'free' WHERE id = ? AND status = 'rented'", (b["car_id"],))
-    await send_to_client(b["tg_id"], "🏁 Спасибо, что выбрали нас! Будем рады видеть вас снова.")
+    await send_to_client(b["tg_id"], lambda cl: tr(
+        cl, "🏁 Спасибо, что выбрали нас! Будем рады видеть вас снова.",
+        "🏁 Bizni tanlaganingiz uchun rahmat! Sizni yana kutib qolamiz."))
     notes = []
     debt = b["total_price"] - b["paid"]
     if debt > 0:
-        notes.append(f"не оплачено {money(debt)}")
+        notes.append(tr(lang, f"не оплачено {money(debt, lang)}", f"{money(debt, lang)} to'lanmagan"))
     if b["deposit_status"] == "held":
-        notes.append(f"верните залог {money(b['deposit_held'])}")
-    return "Машина принята" + (". Внимание: " + "; ".join(notes) if notes else "")
+        notes.append(tr(lang, f"верните залог {money(b['deposit_held'], lang)}",
+                        f"{money(b['deposit_held'], lang)} garovni qaytaring"))
+    res = tr(lang, "Машина принята, аренда завершена", "Mashina qabul qilindi, ijara yakunlandi")
+    if notes:
+        res += tr(lang, ". Внимание: ", ". Diqqat: ") + "; ".join(notes)
+    return res
 
 
-async def add_payment(booking_id: int, kind: str, method: str, amount: int) -> str:
-    b = await _booking(booking_id)
+async def add_payment(booking_id: int, kind: str, method: str, amount: int, lang: str = "ru") -> str:
+    b = await _booking(booking_id, lang)
     if kind not in ("rent", "deposit_in"):
-        raise ServiceError("Неизвестный вид оплаты")
+        raise ServiceError(tr(lang, "Неизвестный вид оплаты", "Noma'lum to'lov turi"))
     if method not in ("cash", "card"):
-        raise ServiceError("Выберите: наличные или карта")
+        raise ServiceError(tr(lang, "Выберите: наличные или карта", "Tanlang: naqd yoki karta"))
     if not amount or amount <= 0 or amount > 10**11:
-        raise ServiceError("Неверная сумма")
-    if b["status"] in ("rejected",):
-        raise ServiceError("Бронь отклонена")
+        raise ServiceError(tr(lang, "Неверная сумма", "Noto'g'ri summa"))
+    if b["status"] == "rejected":
+        raise ServiceError(tr(lang, "Бронь отклонена", "Bron rad etilgan"))
     await execute(
         "INSERT INTO payments (booking_id, amount, method, kind, created_at) VALUES (?, ?, ?, ?, ?)",
         (b["id"], amount, method, kind, now_str()),
     )
     if kind == "deposit_in":
         await execute("UPDATE bookings SET deposit_status = 'held' WHERE id = ?", (b["id"],))
-    return f"Записано: {money(amount)}"
+    return tr(lang, f"Записано: {money(amount, lang)}", f"Yozildi: {money(amount, lang)}")
 
 
-async def deposit_out(booking_id: int) -> str:
-    b = await _booking(booking_id)
+async def deposit_out(booking_id: int, lang: str = "ru") -> str:
+    b = await _booking(booking_id, lang)
     if b["deposit_held"] <= 0:
-        raise ServiceError("Залог по этой брони не числится")
+        raise ServiceError(tr(lang, "Залог по этой брони не числится", "Bu bron bo'yicha garov yo'q"))
     await execute(
-        "INSERT INTO payments (booking_id, amount, method, kind, created_at) "
-        "VALUES (?, ?, 'cash', 'deposit_out', ?)",
+        "INSERT INTO payments (booking_id, amount, method, kind, created_at) VALUES (?, ?, 'cash', 'deposit_out', ?)",
         (b["id"], b["deposit_held"], now_str()),
     )
     await execute("UPDATE bookings SET deposit_status = 'returned' WHERE id = ?", (b["id"],))
-    return f"Залог {money(b['deposit_held'])} возвращён"
+    return tr(lang, f"Залог {money(b['deposit_held'], lang)} возвращён", f"{money(b['deposit_held'], lang)} garov qaytarildi")
+
+
+async def extend(booking_id: int, days: int, lang: str = "ru") -> str:
+    """Продление по запросу клиента (Шавкат нажал «Продлить»)."""
+    from datetime import date, timedelta
+    b = await _booking(booking_id, lang)
+    if b["status"] != "active":
+        raise ServiceError(tr(lang, "Аренда уже не активна", "Ijara endi faol emas"))
+    new_end = (date.fromisoformat(b["end_date"]) + timedelta(days=days)).isoformat()
+    conflict = await find_conflict(b["car_id"], b["end_date"], new_end, b["id"])
+    if conflict:
+        raise ServiceError(_busy_msg(conflict, lang))
+    car = await fetchone("SELECT price_per_day FROM cars WHERE id = ?", (b["car_id"],))
+    extra = car["price_per_day"] * days
+    await execute("UPDATE bookings SET end_date = ?, total_price = total_price + ? WHERE id = ?",
+                  (new_end, extra, b["id"]))
+    await send_to_client(b["tg_id"], lambda cl: tr(
+        cl, f"✅ Аренда продлена до {d(new_end)}.\nДоплата: {money(extra, cl)} — при встрече с владельцем.",
+        f"✅ Ijara {d(new_end)} gacha uzaytirildi.\nQo'shimcha to'lov: {money(extra, cl)} — egasi bilan uchrashganda."))
+    return tr(lang, f"Продлено на {days} дн. (+{money(extra, lang)})", f"{days} kunga uzaytirildi (+{money(extra, lang)})")
+
+
+async def extend_refuse(booking_id: int, lang: str = "ru") -> str:
+    b = await _booking(booking_id, lang)
+    await send_to_client(b["tg_id"], lambda cl: tr(
+        cl, f"😔 Продлить аренду {escape(b['car_name'])} не получится. Пожалуйста, верните машину {d(b['end_date'])}.",
+        f"😔 {escape(b['car_name'])} ijarasini uzaytirib bo'lmaydi. Iltimos, mashinani {d(b['end_date'])} qaytaring."))
+    return tr(lang, "Клиенту отправлен отказ", "Mijozga rad javobi yuborildi")
 
 
 async def create_booking(car_id: int, full_name: str, phone: str, start: str, end: str,
-                         total: int | None, deposit: int | None, comment: str = "") -> int:
+                         total: int | None, deposit: int | None, comment: str = "", lang: str = "ru") -> int:
     """Бронь, которую Шавкат вносит сам (клиент позвонил или пришёл)."""
     car = await fetchone("SELECT * FROM cars WHERE id = ?", (car_id,))
     if not car:
-        raise ServiceError("Машина не найдена")
+        raise ServiceError(tr(lang, "Машина не найдена", "Mashina topilmadi"))
     if not full_name.strip() or not phone.strip():
-        raise ServiceError("Укажите имя и телефон клиента")
+        raise ServiceError(tr(lang, "Укажите имя и телефон клиента", "Mijozning ismi va telefonini kiriting"))
     if not start or not end or end <= start:
-        raise ServiceError("Дата возврата должна быть позже даты получения")
+        raise ServiceError(tr(lang, "Дата возврата должна быть позже даты получения",
+                              "Qaytarish sanasi olish sanasidan keyin bo'lishi kerak"))
     conflict = await find_conflict(car_id, start, end)
     if conflict:
-        raise ServiceError(f"Машина занята бронью #{conflict['id']} "
-                           f"({d(conflict['start_date'])} — {d(conflict['end_date'])})")
+        raise ServiceError(_busy_msg(conflict, lang))
     digits = "".join(ch for ch in phone if ch.isdigit())
     client = None
     if digits:
         client = await fetchone(
             "SELECT * FROM clients WHERE REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', '') LIKE ?",
-            (f"%{digits[-9:]}",),
-        )
+            (f"%{digits[-9:]}",))
     if not client:
-        client_id = await execute(
-            "INSERT INTO clients (full_name, phone, created_at) VALUES (?, ?, ?)",
-            (full_name.strip()[:100], phone.strip()[:30], now_str()),
-        )
+        client_id = await execute("INSERT INTO clients (full_name, phone, created_at) VALUES (?, ?, ?)",
+                                  (full_name.strip()[:100], phone.strip()[:30], now_str()))
     else:
         client_id = client["id"]
         if client["blacklisted"]:
-            raise ServiceError("Этот клиент в чёрном списке")
+            raise ServiceError(tr(lang, "Этот клиент в чёрном списке", "Bu mijoz qora ro'yxatda"))
     if total is None:
         total = car["price_per_day"] * rent_days(start, end)
     if deposit is None:
@@ -168,7 +212,3 @@ async def create_booking(car_id: int, full_name: str, phone: str, start: str, en
         "status, comment, created_at) VALUES (?, ?, ?, ?, ?, ?, 'confirmed', ?, ?)",
         (car_id, client_id, start, end, total, deposit, comment.strip()[:300] or None, now_str()),
     )
-
-
-__all__ = ["ServiceError", "accept", "reject", "cancel", "issue", "return_car", "add_payment",
-           "deposit_out", "create_booking", "get_or_create_client"]
