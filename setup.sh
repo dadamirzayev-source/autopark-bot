@@ -70,8 +70,13 @@ CADDY
     ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
   fi
   systemctl enable caddy >/dev/null 2>&1 || true
-  systemctl reload caddy 2>/dev/null || systemctl restart caddy
-  PANEL_URL="https://$DOMAIN"
+  if caddy validate --config "$CF" --adapter caddyfile >/dev/null 2>&1 && \
+     { systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null; }; then
+    PANEL_URL="https://$DOMAIN"
+  else
+    echo "⚠️  Caddy (HTTPS) не запустился. Бот всё равно будет работать."
+    echo "   Отправьте Claude вывод команды:  journalctl -u caddy -n 25 --no-pager; cat $CF"
+  fi
 else
   echo "⚠️  Порты 80/443 заняты программой «${P80:-$P443}». Адрес для приложения не настроен —"
   echo "   отправьте Claude этот текст, он подскажет, как подключить."
