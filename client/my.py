@@ -8,6 +8,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+import services
 from admin.keyboards import BookingCB, ExtCB
 from config import ADMIN_IDS
 from db import execute, fetchone, find_bookings, get_booking
@@ -147,7 +148,10 @@ async def extend_ask(call: CallbackQuery, callback_data: MyCB, lang: str):
     kb = InlineKeyboardBuilder()
     for days in (1, 2, 3, 5, 7):
         kb.button(text=f"+{days} {tr(lang, 'дн.', 'kun')}", callback_data=MyCB(action="extdays", id=b["id"], days=days))
-    kb.adjust(5)
+    # помесячная аренда: days < 0 означает «на N месяцев»
+    for m in ((1, 2, 3) if b.get("rate_type") == "month" else ()):
+        kb.button(text=f"+{m} {tr(lang, 'мес.', 'oy')}", callback_data=MyCB(action="extdays", id=b["id"], days=-m))
+    kb.adjust(5, 3)
     await call.message.answer(
         tr(lang, f"На сколько дней продлить? Сейчас возврат {d(b['end_date'])}.",
            f"Necha kunga uzaytiramiz? Hozir qaytarish sanasi: {d(b['end_date'])}."),
@@ -161,9 +165,15 @@ async def extend_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bo
     if not b or b["status"] != "active":
         return await call.answer(tr(lang, "Продлить можно только текущую аренду", "Faqat joriy ijarani uzaytirish mumkin"),
                                  show_alert=True)
-    days = callback_data.days
+    months = -callback_data.days if callback_data.days < 0 else 0
     old_end = date.fromisoformat(b["end_date"])
-    new_end = old_end + timedelta(days=days)
+    try:
+        q = await services.extension_quote(b["id"], "" if months else (old_end + timedelta(days=callback_data.days)).isoformat(),
+                                           months, lang)
+    except services.ServiceError as e:
+        return await call.answer(str(e), show_alert=True)
+    new_end = date.fromisoformat(q["new_end"])
+    days = q["days"]
 
     ranges = await busy_ranges(b["car_id"], exclude_id=b["id"])
     blocking = [s for s, e in ranges if s < new_end and e > old_end]
@@ -178,16 +188,15 @@ async def extend_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bo
             msg += tr(lang, " Продлить не получится.", " Uzaytirib bo'lmaydi.")
         return await call.message.edit_text(msg)
 
-    car = await fetchone("SELECT * FROM cars WHERE id = ?", (b["car_id"],))
-    day_price = car["price_per_day"] or (car["price_per_month"] // 30 if car["price_per_month"] else 0)
-    extra = day_price * days
+    extra = q["extra"]
+    term = (lambda l: tr(l, f"+{months} мес.", f"+{months} oy")) if months else (lambda l: f"+{days} {tr(l, 'дн.', 'kun')}")
 
     for admin_id in ADMIN_IDS:
         al = await lang_of(admin_id)
         extra_l = tr(al, "Доплата", "Qo'shimcha to'lov")
         kb = InlineKeyboardBuilder()
-        kb.button(text=tr(al, "✅ Продлить", "✅ Uzaytirish"), callback_data=ExtCB(action="ok", id=b["id"], days=days))
-        kb.button(text=tr(al, "❌ Отказать", "❌ Rad etish"), callback_data=ExtCB(action="no", id=b["id"], days=days))
+        kb.button(text=tr(al, "✅ Продлить", "✅ Uzaytirish"), callback_data=ExtCB(action="ok", id=b["id"], days=0 if months else days, months=months))
+        kb.button(text=tr(al, "❌ Отказать", "❌ Rad etish"), callback_data=ExtCB(action="no", id=b["id"], days=days, months=months))
         kb.adjust(2)
         with suppress(Exception):
             await admin_bot.send_message(
@@ -196,13 +205,13 @@ async def extend_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bo
                 f"{tr(al, 'Бронь', 'Bron')} #{b['id']} · {escape(b['car_name'])}\n"
                 f"👤 {escape(b['full_name'])}, {escape(b['phone'] or '—')}\n"
                 f"📅 {tr(al, 'Возврат', 'Qaytarish')}: {d(b['end_date'])} → <b>{d(new_end.isoformat())}</b> "
-                f"(+{days} {tr(al, 'дн.', 'kun')})\n"
+                f"({term(al)})\n"
                 f"💵 {extra_l}: {money(extra, al)}",
                 reply_markup=kb.as_markup(),
             )
     await call.message.edit_text(
         tr(lang, f"⏳ Запрос на продление до {d(new_end.isoformat())} отправлен владельцу.\n"
-                 f"Доплата составит {money(extra, lang)}. Ответ придёт сюда.",
+                 + (f"Доплата составит {money(extra, lang)}. " if extra else "") + "Ответ придёт сюда.",
            f"⏳ {d(new_end.isoformat())} gacha uzaytirish so'rovi egasiga yuborildi.\n"
-           f"Qo'shimcha to'lov: {money(extra, lang)}. Javob shu yerga keladi."))
+           + (f"Qo'shimcha to'lov: {money(extra, lang)}. " if extra else "") + "Javob shu yerga keladi."))
     await call.answer()

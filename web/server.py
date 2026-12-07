@@ -372,6 +372,16 @@ class Panel:
     async def booking_price(self, req):
         return _json(await api.booking_set_price(int(req.match_info["id"]), await req.json(), _lang(req)))
 
+    async def extend_quote(self, req):
+        try:
+            months = int(req.query.get("months") or 0)
+        except ValueError:
+            months = 0
+        return _json(await api.extension_quote(int(req.match_info["id"]), req.query.get("end", ""), months, _lang(req)))
+
+    async def extend(self, req):
+        return _json(await api.extend(int(req.match_info["id"]), await req.json(), _lang(req)))
+
     async def booking_create(self, req):
         return _json(await api.booking_create(await req.json(), _lang(req)))
 
@@ -464,6 +474,8 @@ class Panel:
         r.add_post(r"/api/bookings/{id:\d+}/action", self.booking_action)
         r.add_post(r"/api/bookings/{id:\d+}/act", self.act)
         r.add_post(r"/api/bookings/{id:\d+}/price", self.booking_price)
+        r.add_get(r"/api/bookings/{id:\d+}/extend", self.extend_quote)
+        r.add_post(r"/api/bookings/{id:\d+}/extend", self.extend)
         r.add_get("/api/cars", self.cars)
         r.add_post("/api/cars", self.car_create)
         r.add_get(r"/api/cars/{id:\d+}", self.car)

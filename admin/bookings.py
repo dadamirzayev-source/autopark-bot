@@ -155,10 +155,74 @@ async def docs(call: CallbackQuery, callback_data: BookingCB, lang: str):
     await call.answer()
 
 
-# ---------- Продление аренды (запрос приходит из клиентского бота) ----------
+# ---------- Продление аренды: Шавкат сам или по запросу клиента ----------
+def _ext_options_kb(b: dict, lang: str):
+    kb = InlineKeyboardBuilder()
+    if b.get("rate_type") == "month":
+        for m in (1, 2, 3):
+            kb.button(text=f"+{m} {tr(lang, 'мес.', 'oy')}", callback_data=ExtCB(action="q", id=b["id"], days=0, months=m))
+    for n in (1, 3, 7, 14):
+        kb.button(text=f"+{n} {tr(lang, 'дн.', 'kun')}", callback_data=ExtCB(action="q", id=b["id"], days=n))
+    if b.get("rate_type") != "month":
+        kb.button(text=f"+1 {tr(lang, 'мес.', 'oy')}", callback_data=ExtCB(action="q", id=b["id"], days=0, months=1))
+        kb.adjust(4, 1)
+    else:
+        kb.adjust(3, 4)
+    return kb.as_markup()
+
+
+@router.callback_query(BookingCB.filter(F.action == "extend"))
+async def extension_menu(call: CallbackQuery, callback_data: BookingCB, lang: str):
+    b = await get_booking(callback_data.id)
+    if not b or b["status"] not in ("confirmed", "active"):
+        return await call.answer(tr(lang, "Продлить можно только подтверждённую или текущую аренду",
+                                    "Faqat tasdiqlangan yoki joriy ijarani uzaytirish mumkin"), show_alert=True)
+    free = await services.free_until(b)
+    text = tr(lang, f"⏩ <b>Продление брони #{b['id']}</b>\n{escape(b['car_name'])} · {escape(b['full_name'])}\n"
+                    f"Сейчас возврат: <b>{d(b['end_date'])}</b>",
+              f"⏩ <b>#{b['id']} bronni uzaytirish</b>\n{escape(b['car_name'])} · {escape(b['full_name'])}\n"
+              f"Hozir qaytarish: <b>{d(b['end_date'])}</b>")
+    if free:
+        text += tr(lang, f"\nℹ️ Машина свободна до {d(free)} (дальше бронь)", f"\nℹ️ Mashina {d(free)} gacha bo'sh (keyin bron)")
+    await call.message.answer(text + tr(lang, "\n\nНа сколько продлить?", "\n\nQancha muddatga uzaytiramiz?"),
+                              reply_markup=_ext_options_kb(b, lang))
+    await call.answer()
+
+
+@router.callback_query(ExtCB.filter(F.action == "q"))
+async def extension_quote(call: CallbackQuery, callback_data: ExtCB, lang: str):
+    from datetime import date, timedelta
+    b = await get_booking(callback_data.id)
+    if not b:
+        return await call.answer()
+    end = "" if callback_data.months else (date.fromisoformat(b["end_date"]) + timedelta(days=callback_data.days)).isoformat()
+    try:
+        q = await services.extension_quote(b["id"], end, callback_data.months, lang)
+    except services.ServiceError as e:
+        return await call.answer(str(e), show_alert=True)
+    if q["free_until"] and q["new_end"] > q["free_until"]:
+        return await call.answer(tr(lang, f"Нельзя: с {d(q['free_until'])} машина забронирована",
+                                    f"Bo'lmaydi: {d(q['free_until'])} dan mashina band"), show_alert=True)
+    kb = InlineKeyboardBuilder()
+    kb.button(text=tr(lang, f"✅ Продлить до {d(q['new_end'])}", f"✅ {d(q['new_end'])} gacha uzaytirish"),
+              callback_data=ExtCB(action="ok", id=b["id"], days=callback_data.days, months=callback_data.months), style="success")
+    kb.button(text=tr(lang, "↩️ Другой срок", "↩️ Boshqa muddat"), callback_data=BookingCB(action="extend", id=b["id"]))
+    kb.adjust(1)
+    extra = money(q["extra"], lang) if q["extra"] else tr(lang, "не указана (договорная) — потом «✏️ Изменить цену»",
+                                                          "kiritilmagan (kelishilgan) — keyin «✏️ Narxni o'zgartirish»")
+    with suppress(TelegramBadRequest):
+        await call.message.edit_text(
+            tr(lang, f"⏩ <b>Бронь #{b['id']}</b> · {escape(b['car_name'])}\n"
+                     f"Возврат: {d(b['end_date'])} → <b>{d(q['new_end'])}</b>\nДоплата: <b>{extra}</b>",
+               f"⏩ <b>#{b['id']} bron</b> · {escape(b['car_name'])}\n"
+               f"Qaytarish: {d(b['end_date'])} → <b>{d(q['new_end'])}</b>\nQo'shimcha to'lov: <b>{extra}</b>"),
+            reply_markup=kb.as_markup())
+    await call.answer()
+
+
 @router.callback_query(ExtCB.filter(F.action == "ok"))
 async def extension_ok(call: CallbackQuery, callback_data: ExtCB, lang: str):
-    msg = await _run(call, services.extend, callback_data.id, lang, callback_data.days)
+    msg = await _run(call, services.extend, callback_data.id, lang, callback_data.days, callback_data.months)
     if msg is None:
         return
     await refresh_card(call, callback_data.id, lang, header=f"✅ {msg}\n\n")

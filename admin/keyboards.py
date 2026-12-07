@@ -64,10 +64,11 @@ class ReportCB(CallbackData, prefix="r"):
 
 
 class ExtCB(CallbackData, prefix="ext"):
-    """Запрос клиента на продление аренды."""
-    action: str  # ok | no
+    """Продление аренды: запрос клиента или Шавкат сам."""
+    action: str  # q (показать расчёт) | ok | no
     id: int
     days: int
+    months: int = 0
 
 
 CANCEL = "cancel"
@@ -107,6 +108,8 @@ def booking_kb(b: dict, lang: str = "ru"):
     if s == "active":
         kb.button(text=tr(lang, "🏁 Машина возвращена", "🏁 Mashina qaytarildi"),
                   callback_data=BookingCB(action="return", id=i), style="primary")
+    if s in ("confirmed", "active"):
+        kb.button(text=tr(lang, "⏩ Продлить аренду", "⏩ Ijarani uzaytirish"), callback_data=BookingCB(action="extend", id=i))
     if s in ("pending", "confirmed", "active"):
         if not b["total_price"]:
             kb.button(text=tr(lang, "💵 Указать цену", "💵 Narxni kiritish"), callback_data=BookingCB(action="price", id=i),

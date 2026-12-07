@@ -823,6 +823,7 @@ function renderBooking(body, b) {
   if (st === "pending") acts.push(`<div class="btns2" style="margin-bottom:8px"><button class="btn green" data-a="accept">✅ ${T("Принять", "Qabul qilish")}</button><button class="btn red" data-a="reject">❌ ${T("Отклонить", "Rad etish")}</button></div>`);
   if (st === "confirmed") acts.push(`<button class="btn dark" data-a="issue">🔑 ${T("Выдать машину", "Mashinani berish")}</button>`);
   if (st === "active") acts.push(`<button class="btn dark" data-a="return">🏁 ${T("Принять машину обратно", "Mashinani qaytarib olish")}</button>`);
+  if (["confirmed", "active"].includes(st)) acts.push(`<button class="btn ${st === "active" ? "primary" : ""}" data-a="extend">⏩ ${T("Продлить аренду", "Ijarani uzaytirish")}</button>`);
   if (["pending", "confirmed", "active"].includes(st)) acts.push(b.total
     ? `<button class="btn" data-a="price">✏️ ${T("Изменить цену", "Narxni o'zgartirish")}</button>`
     : `<button class="btn dark" data-a="price">💵 ${T("Указать цену", "Narxni kiritish")}</button>`);
@@ -850,6 +851,8 @@ function renderBooking(body, b) {
       <div class="row"><span>${T("Срок", "Muddat")}</span><b>${b.days} ${daysW()}</b></div>
       <div class="row"><span>${T("Тариф", "Tarif")}</span><b>${esc(b.tariff)}</b></div>
       ${b.comment ? `<div class="row"><span>${T("Комментарий", "Izoh")}</span><b>${esc(b.comment)}</b></div>` : ""}
+      ${b.extensions.length ? `<div class="sep"></div><div class="s muted" style="margin-bottom:4px">⏩ ${T("Продления", "Uzaytirishlar")}</div>
+        ${b.extensions.map(x => `<div class="row"><span>${d(x.created_at)}: ${d(x.old_end)} → ${d(x.new_end)}</span><b>+${money(x.extra)}</b></div>`).join("")}` : ""}
     </div>
     <div class="card">
       <div class="item" style="padding:0;border:0" data-client="${b.client_id}"><div class="main">
@@ -879,6 +882,7 @@ async function bookingAction(body, b, a) {
   if (a === "issue" || a === "return") return actForm(body, b, a);
   if (a === "pay" || a === "deposit_in") return payForm(body, b, a);
   if (a === "price") return priceForm(body, b);
+  if (a === "extend") return extendForm(body, b);
   if (a === "msg") return messageForm(b.client_id, b.client_name);
   const q = {
     accept: T("Подтвердить бронь? Клиенту придёт сообщение.", "Bronni tasdiqlaysizmi? Mijozga xabar boradi."),
@@ -912,6 +916,70 @@ function payForm(parentBody, b, kind) {
       toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
     } catch (err) { fail(err); e.target.disabled = false; }
   };
+}
+
+function extendForm(parentBody, b) {
+  const isMonth = b.rate_type === "month";
+  const days = [1, 3, 7, 14], monthsOpts = [1, 2, 3];
+  const body = openSheet(T("Продление аренды", "Ijarani uzaytirish"), `
+    <div class="card"><div class="t"><b>${esc(b.car_name)}</b> · ${esc(b.plate)}</div>
+      <div class="muted">${esc(b.client_name)} · ${T("бронь", "bron")} #${b.id} · ${esc(b.tariff)}</div>
+      <div class="row" style="margin-top:6px"><span>${T("Сейчас возврат", "Hozir qaytarish")}</span><b>${d(b.end_date)}</b></div>
+      <div id="xfree"></div></div>
+    <label class="f"><span>${T("На сколько продлить", "Qancha muddatga")}</span><div class="seg" id="xq" style="flex-wrap:wrap">
+      ${(isMonth ? monthsOpts.map(m => `<button data-m="${m}">+${m} ${T("мес.", "oy")}</button>`) : []).join("")}
+      ${days.map(n => `<button data-d="${n}">+${n} ${T("дн.", "kun")}</button>`).join("")}
+      ${isMonth ? "" : `<button data-m="1">+1 ${T("мес.", "oy")}</button>`}</div></label>
+    <label class="f"><span>${T("или новая дата возврата", "yoki yangi qaytarish sanasi")}</span>
+      <input class="in" type="date" id="xe" min="${addDays(b.end_date, 1)}"></label>
+    <label class="f"><span>${T("Доплата за продление", "Uzaytirish uchun qo'shimcha to'lov")}, $</span>
+      <input class="in" id="xx" inputmode="numeric" placeholder="0"></label>
+    <div class="muted" id="xinfo" style="font-size:14px;margin:-4px 0 12px"></div>
+    <div class="ferr hidden" id="xerr"></div>
+    <button class="btn primary" id="xsv" disabled>⏩ ${T("Продлить", "Uzaytirish")}</button>`);
+  moneyInput($("#xx", body));
+  let months = 0, quote = null, seq = 0;
+  const err = m => { const e = $("#xerr", body); e.textContent = m ? "⚠️ " + m : ""; e.classList.toggle("hidden", !m); };
+  const load = async () => {
+    const my = ++seq, end = $("#xe", body).value;
+    if (!end && !months) return;
+    err(""); $("#xsv", body).disabled = true;
+    try {
+      const q = await api(`/api/bookings/${b.id}/extend?end=${end}&months=${months}`);
+      if (my !== seq) return;
+      quote = q;
+      if (months) $("#xe", body).value = q.new_end;
+      $("#xx", body).value = q.extra ? String(q.extra) : "";
+      $("#xx", body).dispatchEvent(new Event("input"));
+      const term = q.months ? `${q.months} ${T("мес.", "oy")}` : `${q.days} ${daysW(q.days)}`;
+      $("#xinfo", body).innerHTML = `${T("Новый возврат", "Yangi qaytarish")}: <b>${d(q.new_end)}</b> (+${term})` +
+        (b.rate_type === "custom" ? `<br>🤝 ${T("Договорная цена — впишите доплату сами", "Kelishilgan narx — summani o'zingiz kiriting")}` : "");
+      $("#xfree", body).innerHTML = q.free_until ? `<div class="${q.new_end > q.free_until ? "red" : "muted"}" style="margin-top:4px">ℹ️ ${T("Машина свободна до", "Mashina bo'sh")} ${d(q.free_until)}${T(" — дальше бронь", " gacha — keyin bron")}</div>` : "";
+      if (q.free_until && q.new_end > q.free_until) err(T(`Дальше ${d(q.free_until)} продлить нельзя — машина забронирована`, `${d(q.free_until)} dan keyin uzaytirib bo'lmaydi — mashina band`));
+      else $("#xsv", body).disabled = false;
+    } catch (e) { if (my === seq) { quote = null; err(e.message); } }
+  };
+  $("#xq", body).onclick = e => {
+    const x = e.target.closest("button"); if (!x) return;
+    $("#xq", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x));
+    if (x.dataset.m) { months = +x.dataset.m; $("#xe", body).value = ""; }
+    else { months = 0; $("#xe", body).value = addDays(b.end_date, +x.dataset.d); }
+    load();
+  };
+  $("#xe", body).onchange = () => { months = 0; $("#xq", body).querySelectorAll("button").forEach(y => y.classList.remove("on")); load(); };
+  $("#xsv", body).onclick = async e => {
+    if (!quote) return;
+    e.target.disabled = true;
+    try {
+      const r = await api(`/api/bookings/${b.id}/extend`, {method: "POST", json: {
+        end: quote.new_end, months: months, extra: $("#xx", body).value.replace(/\D/g, "") || "0"}});
+      toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
+    } catch (err2) { err(err2.message); e.target.disabled = false; }
+  };
+  // Сразу показываем, до какого дня машина свободна
+  api(`/api/bookings/${b.id}/extend?end=${addDays(b.end_date, 1)}`).then(q => {
+    if (q.free_until && !quote) $("#xfree", body).innerHTML = `<div class="muted" style="margin-top:4px">ℹ️ ${T("Машина свободна до", "Mashina bo'sh")} ${d(q.free_until)}${T(" — дальше бронь", " gacha — keyin bron")}</div>`;
+  }).catch(() => {});
 }
 
 function priceForm(parentBody, b) {

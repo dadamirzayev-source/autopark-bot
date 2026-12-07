@@ -151,29 +151,84 @@ async def deposit_out(booking_id: int, lang: str = "ru") -> str:
     return tr(lang, f"Залог {money(b['deposit_held'], lang)} возвращён", f"{money(b['deposit_held'], lang)} garov qaytarildi")
 
 
-async def extend(booking_id: int, days: int, lang: str = "ru") -> str:
-    """Продление по запросу клиента (Шавкат нажал «Продлить»)."""
-    from datetime import date, timedelta
+async def free_until(b: dict) -> str | None:
+    """До какого дня можно продлить: начало следующей брони этой машины (или None — без ограничений)."""
+    nxt = await fetchone(
+        """SELECT start_date FROM bookings WHERE car_id = ? AND id != ? AND status IN ('pending', 'confirmed', 'active')
+           AND start_date >= ? ORDER BY start_date LIMIT 1""", (b["car_id"], b["id"], b["end_date"]))
+    return nxt["start_date"] if nxt else None
+
+
+async def extension_quote(booking_id: int, new_end: str = "", months: int = 0, lang: str = "ru") -> dict:
+    """Новая дата возврата и доплата по тарифу брони. months > 0 — продление помесячно."""
+    from datetime import date
     b = await _booking(booking_id, lang)
-    if b["status"] != "active":
-        raise ServiceError(tr(lang, "Аренда уже не активна", "Ijara endi faol emas"))
-    new_end = (date.fromisoformat(b["end_date"]) + timedelta(days=days)).isoformat()
-    conflict = await find_conflict(b["car_id"], b["end_date"], new_end, b["id"])
+    car = await fetchone("SELECT * FROM cars WHERE id = ?", (b["car_id"],))
+    old = date.fromisoformat(b["end_date"])
+    if months > 0:
+        new = add_months(old, months)
+    else:
+        try:
+            new = date.fromisoformat(new_end)
+        except (TypeError, ValueError):
+            raise ServiceError(tr(lang, "Укажите новую дату возврата", "Yangi qaytarish sanasini kiriting"))
+    if new <= old:
+        raise ServiceError(tr(lang, f"Новая дата должна быть позже {d(b['end_date'])}",
+                              f"Yangi sana {d(b['end_date'])} dan keyin bo'lishi kerak"))
+    days = (new - old).days
+    day_price = car["price_per_day"] or (car["price_per_month"] // 30 if car["price_per_month"] else 0)
+    if b["rate_type"] == "custom":
+        extra = 0
+    elif months > 0 and car["price_per_month"]:
+        extra = months * car["price_per_month"]
+    elif b["rate_type"] == "month" and car["price_per_month"] and not car["price_per_day"]:
+        extra = round(car["price_per_month"] * days / 30)
+    else:
+        extra = day_price * days
+    return {"booking": b, "old_end": b["end_date"], "new_end": new.isoformat(), "days": days,
+            "months": months, "extra": extra, "free_until": await free_until(b),
+            "price_day": car["price_per_day"], "price_month": car["price_per_month"]}
+
+
+async def extend_to(booking_id: int, new_end: str = "", extra: int | None = None, lang: str = "ru",
+                    months: int = 0) -> str:
+    """Продлить аренду до новой даты. extra=None — доплата по тарифу."""
+    q = await extension_quote(booking_id, new_end, months, lang)
+    b = q["booking"]
+    if b["status"] not in ("confirmed", "active"):
+        raise ServiceError(tr(lang, "Продлить можно только подтверждённую или текущую аренду",
+                              "Faqat tasdiqlangan yoki joriy ijarani uzaytirish mumkin"))
+    conflict = await find_conflict(b["car_id"], b["end_date"], q["new_end"], b["id"])
     if conflict:
         raise ServiceError(_busy_msg(conflict, lang))
-    car = await fetchone("SELECT * FROM cars WHERE id = ?", (b["car_id"],))
-    day_price = car["price_per_day"] or (car["price_per_month"] // 30 if car["price_per_month"] else 0)
-    extra = day_price * days
-    await execute("UPDATE bookings SET end_date = ?, total_price = total_price + ? WHERE id = ?",
-                  (new_end, extra, b["id"]))
+    extra = q["extra"] if extra is None else int(extra)
+    if extra < 0 or extra > 10**9:
+        raise ServiceError(tr(lang, "Неверная сумма", "Noto'g'ri summa"))
+    new_end = q["new_end"]
+    await execute("UPDATE bookings SET end_date = ?, total_price = total_price + ?, months = months + ? WHERE id = ?",
+                  (new_end, extra, q["months"] if b["rate_type"] == "month" else 0, b["id"]))
+    await execute("INSERT INTO extensions (booking_id, old_end, new_end, extra, created_at) VALUES (?, ?, ?, ?, ?)",
+                  (b["id"], b["end_date"], new_end, extra, now_str()))
     await send_to_client(b["tg_id"], lambda cl: tr(
-        cl, f"✅ Аренда продлена до {d(new_end)}.\nДоплата: {money(extra, cl)} — при встрече с владельцем.",
-        f"✅ Ijara {d(new_end)} gacha uzaytirildi.\nQo'shimcha to'lov: {money(extra, cl)} — egasi bilan uchrashganda."))
-    res = tr(lang, f"Продлено на {days} дн. (+{money(extra, lang)})", f"{days} kunga uzaytirildi (+{money(extra, lang)})")
+        cl, f"✅ Аренда {escape(b['car_name'])} продлена до <b>{d(new_end)}</b>."
+            + (f"\nДоплата: {money(extra, cl)}." if extra else ""),
+        f"✅ {escape(b['car_name'])} ijarasi <b>{d(new_end)}</b> gacha uzaytirildi."
+            + (f"\nQo'shimcha to'lov: {money(extra, cl)}." if extra else "")))
+    term = tr(lang, f"{q['months']} мес.", f"{q['months']} oy") if q["months"] else tr(lang, f"{q['days']} дн.", f"{q['days']} kun")
+    plus = f", +{money(extra, lang)}" if extra else ""
+    res = tr(lang, f"Продлено до {d(new_end)} (+{term}{plus})", f"{d(new_end)} gacha uzaytirildi (+{term}{plus})")
     if not extra:
-        res += tr(lang, ". Цена договорная — укажите сумму кнопкой «💵 Изменить цену»",
-                  ". Narx kelishilgan — summani «💵 Narxni o'zgartirish» bilan kiriting")
+        res += tr(lang, ". Доплата не указана — при необходимости измените цену",
+                  ". Qo'shimcha to'lov kiritilmagan — kerak bo'lsa narxni o'zgartiring")
     return res
+
+
+async def extend(booking_id: int, days: int, months: int = 0, lang: str = "ru") -> str:
+    """Продление по кнопке в боте (+N дней или +N месяцев)."""
+    from datetime import date, timedelta
+    b = await _booking(booking_id, lang)
+    new_end = (date.fromisoformat(b["end_date"]) + timedelta(days=days)).isoformat() if not months else ""
+    return await extend_to(booking_id, new_end, None, lang, months)
 
 
 async def set_price(booking_id: int, total: int, lang: str = "ru") -> str:

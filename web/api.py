@@ -117,6 +117,7 @@ async def booking(booking_id: int, lang: str = "ru") -> dict:
         raise ApiError(tr(lang, "Бронь не найдена", "Bron topilmadi"))
     pays = await fetchall("SELECT * FROM payments WHERE booking_id = ? ORDER BY id", (booking_id,))
     acts = await fetchall("SELECT * FROM acts WHERE booking_id = ? ORDER BY id", (booking_id,))
+    exts = await fetchall("SELECT * FROM extensions WHERE booking_id = ? ORDER BY id", (booking_id,))
     return {
         **booking_row(b, lang),
         "has_passport": bool(b["passport_photo"]), "has_license": bool(b["license_photo"]),
@@ -126,7 +127,31 @@ async def booking(booking_id: int, lang: str = "ru") -> dict:
                   "fuel": lbl(FUEL_LEVELS, a["fuel"], lang) if a["fuel"] else "",
                   "note": a["note"] or "", "photos": json.loads(a["photos"] or "[]"),
                   "created_at": a["created_at"]} for a in acts],
+        "extensions": [{"old_end": e["old_end"], "new_end": e["new_end"], "extra": e["extra"],
+                        "created_at": e["created_at"]} for e in exts],
     }
+
+
+async def extension_quote(booking_id: int, end: str, months: int, lang: str = "ru") -> dict:
+    try:
+        q = await services.extension_quote(booking_id, end, months, lang)
+    except services.ServiceError as e:
+        raise ApiError(str(e))
+    q.pop("booking")
+    return q
+
+
+async def extend(booking_id: int, data: dict, lang: str = "ru") -> dict:
+    extra = str(data.get("extra", "")).strip()
+    try:
+        months = int(data.get("months") or 0)
+        msg = await services.extend_to(booking_id, str(data.get("end", "")),
+                                       int("".join(ch for ch in extra if ch.isdigit())) if extra else None, lang, months)
+    except services.ServiceError as e:
+        raise ApiError(str(e))
+    except ValueError:
+        raise ApiError(tr(lang, "Неверные данные", "Noto'g'ri ma'lumot"))
+    return {"message": msg, "booking": await booking(booking_id, lang)}
 
 
 ACTIONS = {

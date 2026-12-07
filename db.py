@@ -62,6 +62,16 @@ CREATE TABLE IF NOT EXISTS expenses (
     created_at TEXT    NOT NULL
 );
 
+-- Продления аренды (история)
+CREATE TABLE IF NOT EXISTS extensions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    booking_id INTEGER NOT NULL REFERENCES bookings(id),
+    old_end    TEXT    NOT NULL,
+    new_end    TEXT    NOT NULL,
+    extra      INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT    NOT NULL
+);
+
 -- Акт выдачи / приёма машины: пробег, топливо, фото
 CREATE TABLE IF NOT EXISTS acts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
