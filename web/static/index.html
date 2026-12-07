@@ -212,6 +212,20 @@ textarea.in{min-height:80px;resize:vertical}
 .login h1{margin:0 0 8px;font-size:28px;font-weight:800}
 .login p{color:#dbe6ff;max-width:330px}
 .login .btn{max-width:330px;margin-top:10px}
+.pinscr .logo-img{width:84px;height:84px;border-radius:22px;margin-bottom:12px}
+.pin-dots{display:flex;gap:18px;justify-content:center;margin:20px 0 10px}
+.pin-dots i{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.7);display:block;transition:.15s}
+.pin-dots i.on{background:#fbbf24;border-color:#fbbf24;transform:scale(1.1)}
+.pin-dots.shake{animation:shake .35s}
+@keyframes shake{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+.pin-err{min-height:22px;color:#fecaca;font-weight:600;font-size:14px}
+.keypad{display:grid;grid-template-columns:repeat(3,76px);gap:16px 26px;justify-content:center;margin:14px 0 18px}
+.keypad button{width:76px;height:76px;border-radius:50%;border:0;background:rgba(255,255,255,.13);color:#fff;font-size:28px;font-weight:600;cursor:pointer}
+.keypad button:active{background:rgba(255,255,255,.3)}
+.keypad button.blank{background:none;cursor:default}
+.keypad button svg.ic{width:30px;height:30px}
+.keypad button.bio{background:rgba(251,191,36,.22);color:#fbbf24}
+.link-btn{background:none;border:0;color:#dbe6ff;text-decoration:underline;font-size:15px;padding:8px;cursor:pointer}
 table.t{width:100%;border-collapse:collapse;font-size:14px}
 table.t td,table.t th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:right}
 table.t td:first-child,table.t th:first-child{text-align:left}
@@ -286,6 +300,8 @@ const P = {
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
   wifi: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5v.01"/>',
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
+  finger: '<path d="M6.5 18.5c1-2 1.5-4.2 1.5-6.5a4 4 0 0 1 8 0c0 1.2-.1 2.3-.3 3.4M12 12c0 3.4-.8 6.4-2.3 9M15.4 18.8c-.4 1-.8 1.8-1.3 2.6M4.6 14.8c.3-.9.4-1.8.4-2.8a7 7 0 0 1 11.7-5.2M19 12a7 7 0 0 1 0 .7c-.1 2.3-.5 4.4-1.2 6.4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2"/>',
   ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
 };
 const ICON = new Proxy({}, {get: (_, k) => `<svg class="ic" viewBox="0 0 24 24">${P[k] || ""}</svg>`});
@@ -343,7 +359,10 @@ async function api(path, opts = {}) {
   catch (e) { throw new Error(T("Нет связи с сервером. Проверьте интернет.", "Server bilan aloqa yo'q. Internetni tekshiring.")); }
   let data = {};
   try { data = await r.json(); } catch (e) {}
-  if (r.status === 401 && data.auth) { showLogin(); throw new AuthError("auth"); }
+  if (r.status === 401 && data.auth) { clearBio(); showLogin(); throw new AuthError("auth"); }
+  if ((r.status === 403 || r.status === 423) && data.pin && !path.startsWith("/api/pin")) {
+    showPin(data.pin === "setup" ? "setup" : "unlock"); throw new AuthError("pin");
+  }
   if (!r.ok) throw new Error(data.error || T("Ошибка ", "Xatolik ") + r.status);
   return data;
 }
@@ -418,6 +437,7 @@ function showLangPicker(after) {
 /* ============ вход ============ */
 let pollTimer;
 async function showLogin(state = "none") {
+  $("#login").classList.remove("pinscr");
   $("#app").classList.add("hidden");
   $("#sheets").innerHTML = "";
   const el = $("#login");
@@ -435,7 +455,7 @@ async function showLogin(state = "none") {
     pollTimer = setInterval(async () => {
       try {
         const s = await api("/api/session");
-        if (s.state === "ok") { clearInterval(pollTimer); start(); }
+        if (s.state === "ok") { clearInterval(pollTimer); boot(); }
         else if (s.state !== "pending") { clearInterval(pollTimer); showLogin(s.state); }
       } catch (e) {}
     }, 2000);
@@ -545,15 +565,17 @@ RENDER.today = async () => {
       <div class="ttl"><b>${T("Документы и ТО", "Hujjatlar va texxizmat")}</b><span>${T("Скоро истекают сроки", "Muddatlar tugayapti")}</span></div>
       <div class="cnt o">${x.docs.length}</div></div><div class="list-in">${x.docs.map(w =>
       `<div class="item" data-car="${w.car_id}"><div class="main"><div class="t">${esc(w.car)}</div><div class="s" style="white-space:normal">${esc(w.text)}</div></div><span class="chev">${ICON.chev}</span></div>`).join("")}</div></div>` : ""}
-    <button class="btn" id="logout" style="margin-top:6px">${ICON.logout}${T("Выйти из приложения", "Ilovadan chiqish")}</button>`;
+    <button class="btn" id="changePin" style="margin-top:6px">${ICON.lock}${T("Сменить PIN-код", "PIN-kodni o'zgartirish")}</button>
+    <button class="btn" id="logout">${ICON.logout}${T("Выйти из приложения", "Ilovadan chiqish")}</button>`;
   $("#main").querySelectorAll("[data-go]").forEach(h => h.onclick = () => { bookingView = h.dataset.go; showTab("bookings"); });
   $("#logout").onclick = async () => {
     if (await confirmBox(T("Выйти из приложения? Для входа снова понадобится подтверждение в Telegram.",
                            "Ilovadan chiqasizmi? Qayta kirish uchun Telegramda yana tasdiqlash kerak bo'ladi."),
                          T("Выйти", "Chiqish"), true)) {
-      await api("/api/logout", {method: "POST"}).catch(() => {}); showLogin();
+      await api("/api/logout", {method: "POST"}).catch(() => {}); clearBio(); showLogin();
     }
   };
+  $("#changePin").onclick = () => showPin("change");
 };
 
 /* ---------- Брони ---------- */
@@ -1013,14 +1035,139 @@ function renderClient(body, c) {
   };
 }
 
+
+/* ============ PIN-код и отпечаток ============ */
+let SERVER_BIO = false;
+const bioAvail = () => { try { return !!(window.Android && Android.bioAvailable && Android.bioAvailable()); } catch (e) { return false; } };
+const bioSaved = () => { try { return !!(window.Android && Android.hasBioKey && Android.hasBioKey()); } catch (e) { return false; } };
+function clearBio() { try { if (window.Android && Android.clearBio) Android.clearBio(); } catch (e) {} }
+
+function showPin(mode) {
+  // mode: setup (новый PIN) | unlock (вход) | change (смена PIN)
+  clearInterval(pollTimer);
+  $("#app").classList.add("hidden");
+  $("#sheets").innerHTML = ""; stack.length = 0;
+  document.querySelectorAll(".fab").forEach(f => f.remove());
+  const el = $("#login");
+  el.classList.remove("hidden");
+  el.classList.add("pinscr");
+  let step = mode === "change" ? "old" : (mode === "setup" ? "new" : "unlock");
+  let entered = "", first = "", oldPin = "", busy = false;
+  const useBio = mode === "unlock" && SERVER_BIO && bioAvail() && bioSaved();
+  const titles = () => ({
+    unlock: T("Введите PIN-код", "PIN-kodni kiriting"),
+    old: T("Введите текущий PIN", "Joriy PIN-kodni kiriting"),
+    new: T("Придумайте PIN-код", "PIN-kod o'ylab toping"),
+    repeat: T("Повторите PIN-код", "PIN-kodni takrorlang"),
+  })[step];
+  const sub = () => step === "new" ? T("4 цифры — для входа в приложение", "4 ta raqam — ilovaga kirish uchun") : "";
+  el.innerHTML = `<img class="logo-img" src="/static/icon-192.png" alt="RentCar">
+    <h1 id="pinTitle" style="font-size:24px"></h1><p id="pinSub" style="margin:0"></p>
+    <div class="pin-dots" id="dots"><i></i><i></i><i></i><i></i></div>
+    <div class="pin-err" id="pinErr"></div>
+    <div class="keypad" id="keys">
+      ${[1,2,3,4,5,6,7,8,9].map(n => `<button data-k="${n}">${n}</button>`).join("")}
+      ${useBio ? `<button class="bio" data-k="bio">${ICON.finger}</button>` : `<button class="blank" disabled></button>`}
+      <button data-k="0">0</button><button data-k="del">⌫</button></div>
+    ${mode === "unlock" ? `<button class="link-btn" id="pinForgot">${T("Забыли PIN? Выйти и войти через Telegram", "PIN esdan chiqdimi? Chiqib, Telegram orqali kiring")}</button>`
+      : mode === "change" ? `<button class="link-btn" id="pinBack">${T("Отмена", "Bekor qilish")}</button>` : ""}`;
+  const paint = () => {
+    $("#pinTitle").textContent = titles(); $("#pinSub").textContent = sub();
+    $("#dots").querySelectorAll("i").forEach((d, i) => d.classList.toggle("on", i < entered.length));
+  };
+  const error = msg => {
+    $("#pinErr").textContent = msg || ""; entered = ""; paint();
+    const d = $("#dots"); d.classList.remove("shake"); void d.offsetWidth; d.classList.add("shake");
+  };
+  const done = () => { el.classList.remove("pinscr"); start(); };
+  async function submit() {
+    busy = true;
+    try {
+      if (step === "unlock") {
+        await api("/api/pin/unlock", {method: "POST", json: {pin: entered}});
+        return done();
+      }
+      if (step === "old") { oldPin = entered; step = "new"; entered = ""; $("#pinErr").textContent = ""; return paint(); }
+      if (step === "new") { first = entered; step = "repeat"; entered = ""; $("#pinErr").textContent = ""; return paint(); }
+      if (step === "repeat") {
+        if (entered !== first) { step = "new"; first = ""; return error(T("PIN не совпал. Попробуйте ещё раз.", "PIN mos kelmadi. Qaytadan urinib ko'ring.")); }
+        const r = await api("/api/pin/set", {method: "POST", json: {pin: entered, old: oldPin}});
+        clearBio(); SERVER_BIO = true;
+        toast(r.message);
+        if (bioAvail() && await confirmBox(T("Включить вход по отпечатку пальца или лицу?", "Barmoq izi yoki yuz orqali kirishni yoqasizmi?"),
+                                           T("Включить", "Yoqish"))) {
+          await new Promise(res => {
+            window.onBioEnroll = ok => { toast(ok ? T("Вход по отпечатку включён", "Barmoq izi bilan kirish yoqildi")
+                                                  : T("Не получилось — входите по PIN", "Bo'lmadi — PIN bilan kiring"), !ok); res(); };
+            Android.bioEnroll(r.bio_key, T("Вход в RentCar", "RentCar ga kirish"), T("Отмена", "Bekor qilish"));
+          });
+        }
+        return done();
+      }
+    } catch (e) {
+      if (e instanceof AuthError) return;
+      if (step === "old" || mode === "change") { step = "old"; oldPin = ""; first = ""; }
+      error(e.message);
+    } finally { busy = false; }
+  }
+  function bio() {
+    window.onBio = async key => {
+      if (!key) return;
+      try { await api("/api/pin/bio", {method: "POST", json: {key}}); done(); }
+      catch (e) { if (!(e instanceof AuthError)) { clearBio(); error(e.message); } }
+    };
+    Android.bioUnlock(T("Вход в RentCar", "RentCar ga kirish"), T("Отмена", "Bekor qilish"));
+  }
+  $("#keys").onclick = e => {
+    const b = e.target.closest("button[data-k]"); if (!b || busy) return;
+    const k = b.dataset.k;
+    if (k === "bio") return bio();
+    if (k === "del") { entered = entered.slice(0, -1); return paint(); }
+    if (entered.length >= 4) return;
+    entered += k; $("#pinErr").textContent = ""; paint();
+    if (entered.length === 4) setTimeout(submit, 120);
+  };
+  const f = $("#pinForgot");
+  if (f) f.onclick = async () => {
+    if (await confirmBox(T("Выйти? Для входа понадобится подтверждение в Telegram, потом вы зададите новый PIN.",
+                           "Chiqasizmi? Kirish uchun Telegramda tasdiqlash kerak, keyin yangi PIN o'rnatasiz."), T("Выйти", "Chiqish"), true)) {
+      await api("/api/logout", {method: "POST"}).catch(() => {}); clearBio(); el.classList.remove("pinscr"); showLogin();
+    }
+  };
+  const bk = $("#pinBack");
+  if (bk) bk.onclick = () => done();
+  paint();
+  if (useBio) setTimeout(bio, 350);
+}
+
 /* ============ запуск ============ */
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !stack.length) refreshTab(); });
+let hiddenAt = 0, picking = false;
+document.addEventListener("click", e => {
+  const l = e.target.closest("label");
+  if (e.target.closest('input[type="file"]') || (l && l.querySelector('input[type="file"]'))) picking = true;
+}, true);
+document.addEventListener("change", e => { if (e.target.type === "file") picking = false; }, true);
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  const away = Date.now() - hiddenAt;
+  const wasPicking = picking; picking = false;
+  if ($("#app").classList.contains("hidden")) return;
+  if (!wasPicking && hiddenAt && away > 60000) {
+    await api("/api/lock", {method: "POST"}).catch(() => {});
+    return showPin("unlock");
+  }
+  if (!stack.length) refreshTab();
+});
 async function boot() {
   if (!LANG) return showLangPicker(boot);
   document.documentElement.lang = LANG;
   try {
     const s = await api("/api/session");
-    if (s.state === "ok") start(); else showLogin(s.state);
+    if (s.state !== "ok") return showLogin(s.state);
+    SERVER_BIO = !!s.bio;
+    if (s.pin === "setup") return showPin("setup");
+    if (s.pin === "locked") return showPin("unlock");
+    start();
   } catch (e) {
     const el = $("#login");
     el.classList.remove("hidden");

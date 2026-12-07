@@ -39,6 +39,18 @@ async def send_login_request(bot: Bot, session_id: int, device: str, ip: str):
             await bot.send_message(admin_id, text, reply_markup=kb.as_markup())
 
 
+async def send_pin_blocked(bot: Bot, device: str, ip: str):
+    """5 неверных PIN подряд — устройство отключено."""
+    for admin_id in ADMIN_IDS:
+        lang = await lang_of(admin_id)
+        text = tr(lang, f"⚠️ <b>5 раз введён неверный PIN</b>\n\nУстройство: {escape(device)}\nIP: {escape(ip)}\n\n"
+                        "Доступ с этого устройства отключён. Если это были не вы — проверьте, у кого телефон.",
+                  f"⚠️ <b>PIN 5 marta noto'g'ri kiritildi</b>\n\nQurilma: {escape(device)}\nIP: {escape(ip)}\n\n"
+                  "Bu qurilmadan kirish o'chirildi. Agar bu siz bo'lmasangiz — telefon kimdaligini tekshiring.")
+        with suppress(Exception):
+            await bot.send_message(admin_id, text)
+
+
 @router.callback_query(LoginCB.filter(F.action.in_({"ok", "no"})))
 async def login_answer(call: CallbackQuery, callback_data: LoginCB, lang: str):
     s = await fetchone("SELECT * FROM sessions WHERE id = ?", (callback_data.id,))

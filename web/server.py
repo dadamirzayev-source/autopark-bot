@@ -20,7 +20,7 @@ from config import ADMIN_IDS, FILES_DIR, PANEL_HOST, PANEL_PORT, TZ
 from db import execute, fetchone
 from i18n import tr
 
-from . import api
+from . import api, pinlock
 from .api import ApiError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +29,8 @@ COOKIE = "ap_sess"
 SESSION_DAYS = 180
 PENDING_MIN = 10
 OPEN_PATHS = {"/api/session", "/api/login", "/api/logout"}
+# Доступны после подтверждения в Telegram, но до ввода PIN
+PIN_PATHS = {"/api/pin/set", "/api/pin/unlock", "/api/pin/bio", "/api/lock"}
 MAX_PHOTO = 15 * 1024 * 1024
 IMAGE_MAGIC = (b"\xff\xd8\xff", b"\x89PNG", b"RIFF", b"\x00\x00\x00")  # jpeg, png, webp, heic/mp4-box
 
@@ -107,6 +109,14 @@ class Panel:
             return _json({"error": tr(_lang(req), "Нужно войти", "Kirish kerak"), "auth": True}, 401)
         if not s["last_seen"] or s["last_seen"] < _ts(_now() - timedelta(minutes=5)):
             await execute("UPDATE sessions SET last_seen = ?, ip = ? WHERE id = ?", (_ts(_now()), _ip(req), s["id"]))
+        req["session"] = s
+        if path not in PIN_PATHS:
+            state = pinlock.lock_state(s)
+            if state == "setup":
+                return _json({"error": tr(_lang(req), "Задайте PIN-код", "PIN-kod o'rnating"), "pin": "setup"}, 403)
+            if state == "locked":
+                return _json({"error": tr(_lang(req), "Введите PIN-код", "PIN-kodni kiriting"), "pin": "locked"}, 423)
+            await pinlock.touch(s)
         try:
             return await handler(req)
         except ApiError as e:
@@ -122,7 +132,61 @@ class Panel:
     # ---------- вход ----------
     async def session(self, req):
         s = await _session(req)
-        return _json({"state": s["status"] if s else "none"})
+        if not s:
+            return _json({"state": "none"})
+        data = {"state": s["status"]}
+        if s["status"] == "ok":
+            data["pin"] = pinlock.lock_state(s)
+            data["bio"] = bool(s.get("bio_hash"))
+        return _json(data)
+
+    # ---------- PIN и биометрия ----------
+    async def pin_set(self, req):
+        s, lang = req["session"], _lang(req)
+        data = await req.json()
+        pin = str(data.get("pin", ""))
+        if not pinlock.valid_pin(pin):
+            raise ApiError(tr(lang, "PIN — это 4 цифры", "PIN — 4 ta raqam"))
+        state = pinlock.lock_state(s)
+        if state == "locked":
+            raise ApiError(tr(lang, "Сначала разблокируйте приложение", "Avval ilovani oching"))
+        if state == "unlocked":  # смена PIN — нужен старый
+            ok, _ = await pinlock.check_pin(s, str(data.get("old", "")))
+            if not ok:
+                s2 = await pinlock.reload(s["id"])
+                if not s2:
+                    return _json({"error": tr(lang, "Слишком много ошибок. Войдите заново.", "Xatolar juda ko'p. Qaytadan kiring."), "auth": True}, 401)
+                raise ApiError(tr(lang, "Старый PIN неверный", "Eski PIN noto'g'ri"))
+        bio_key = await pinlock.set_pin(s, pin)
+        return _json({"ok": True, "bio_key": bio_key, "message": tr(lang, "PIN-код сохранён", "PIN-kod saqlandi")})
+
+    async def pin_unlock(self, req):
+        s, lang = req["session"], _lang(req)
+        data = await req.json()
+        ok, left = await pinlock.check_pin(s, str(data.get("pin", "")))
+        if ok:
+            return _json({"ok": True})
+        if left <= 0:
+            from admin.app import send_pin_blocked
+            await send_pin_blocked(self.bot, s.get("device") or "?", _ip(req))
+            resp = _json({"error": tr(lang, "5 неверных попыток. Устройство отключено — войдите заново через Telegram.",
+                                      "5 marta noto'g'ri. Qurilma o'chirildi — Telegram orqali qaytadan kiring."), "auth": True}, 401)
+            resp.del_cookie(COOKIE)
+            return resp
+        return _json({"error": tr(lang, f"Неверный PIN. Осталось попыток: {left}", f"PIN noto'g'ri. Qolgan urinishlar: {left}"),
+                      "left": left}, 400)
+
+    async def pin_bio(self, req):
+        s, lang = req["session"], _lang(req)
+        data = await req.json()
+        if await pinlock.check_bio(s, str(data.get("key", ""))):
+            return _json({"ok": True})
+        return _json({"error": tr(lang, "Вход по отпечатку не сработал — введите PIN", "Barmoq izi ishlamadi — PIN kiriting"),
+                      "bio_reset": True}, 400)
+
+    async def lock(self, req):
+        await pinlock.lock(req["session"])
+        return _json({"ok": True})
 
     async def login(self, req):
         recent = await fetchone("SELECT COUNT(*) AS n FROM sessions WHERE status = 'pending' AND created_at > ?",
@@ -292,6 +356,10 @@ class Panel:
         r.add_get("/api/session", self.session)
         r.add_post("/api/login", self.login)
         r.add_post("/api/logout", self.logout)
+        r.add_post("/api/pin/set", self.pin_set)
+        r.add_post("/api/pin/unlock", self.pin_unlock)
+        r.add_post("/api/pin/bio", self.pin_bio)
+        r.add_post("/api/lock", self.lock)
         r.add_get("/api/meta", self.meta)
         r.add_get("/api/dashboard", self.dashboard)
         r.add_get("/api/bookings", self.bookings)

@@ -5,6 +5,9 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +21,8 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
 
 /**
  * Приложение «Автопарк»: открывает панель управления с сервера Шавката.
@@ -92,6 +97,43 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> { web.clearHistory(); web.loadUrl(u); });
         }
 
+        // ---------- Отпечаток пальца / лицо ----------
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public boolean bioAvailable() {
+            if (Build.VERSION.SDK_INT < 29) return false;
+            BiometricManager bm = getSystemService(BiometricManager.class);
+            return bm != null && bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+        }
+
+        @JavascriptInterface
+        public boolean hasBioKey() {
+            return !prefs.getString(bioPref(), "").isEmpty();
+        }
+
+        @JavascriptInterface
+        public void clearBio() {
+            prefs.edit().remove(bioPref()).apply();
+        }
+
+        /** Подтверждает отпечаток и сохраняет ключ в телефоне. Ответ: window.onBioEnroll(true|false) */
+        @JavascriptInterface
+        public void bioEnroll(final String key, final String title, final String cancel) {
+            runOnUiThread(() -> askBio(title, cancel, ok -> {
+                if (ok && key != null && !key.isEmpty()) prefs.edit().putString(bioPref(), key).apply();
+                js("window.onBioEnroll && window.onBioEnroll(" + (ok ? "true" : "false") + ")");
+            }));
+        }
+
+        /** Спрашивает отпечаток и отдаёт сохранённый ключ странице. Ответ: window.onBio(key|null) */
+        @JavascriptInterface
+        public void bioUnlock(final String title, final String cancel) {
+            runOnUiThread(() -> askBio(title, cancel, ok -> {
+                String key = prefs.getString(bioPref(), "");
+                js("window.onBio && window.onBio(" + (ok && !key.isEmpty() ? JSONObject.quote(key) : "null") + ")");
+            }));
+        }
+
         @JavascriptInterface
         public void changeUrl() {
             runOnUiThread(() -> web.loadUrl(SETUP));
@@ -101,6 +143,38 @@ public class MainActivity extends Activity {
         public void retry() {
             final String u = prefs.getString("url", "");
             runOnUiThread(() -> web.loadUrl(u.isEmpty() ? SETUP : u));
+        }
+    }
+
+    private String bioPref() {
+        return "bio_key|" + prefs.getString("url", "");
+    }
+
+    private void js(String code) {
+        runOnUiThread(() -> web.evaluateJavascript(code, null));
+    }
+
+    private interface BioResult { void done(boolean ok); }
+
+    private void askBio(String title, String cancel, BioResult cb) {
+        final boolean[] fired = {false};
+        BioResult result = ok -> { if (!fired[0]) { fired[0] = true; cb.done(ok); } };
+        if (Build.VERSION.SDK_INT < 28) { result.done(false); return; }
+        try {
+            BiometricPrompt prompt = new BiometricPrompt.Builder(this)
+                    .setTitle(title == null || title.isEmpty() ? "RentCar" : title)
+                    .setNegativeButton(cancel == null || cancel.isEmpty() ? "Cancel" : cancel, getMainExecutor(),
+                            (dialog, which) -> result.done(false))
+                    .build();
+            prompt.authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { result.done(true); }
+
+                @Override
+                public void onAuthenticationError(int code, CharSequence msg) { result.done(false); }
+            });
+        } catch (Exception e) {
+            result.done(false);
         }
     }
 

@@ -143,6 +143,13 @@ async def init_db():
         for col, col_type in CAR_EXTRA_COLUMNS.items():
             if col not in existing:
                 await db.execute(f"ALTER TABLE cars ADD COLUMN {col} {col_type}")
+        # Колонки PIN-кода и биометрии в sessions
+        from web.pinlock import SESSION_EXTRA_COLUMNS
+        async with db.execute("PRAGMA table_info(sessions)") as cur:
+            existing_s = {row["name"] for row in await cur.fetchall()}
+        for col, col_type in SESSION_EXTRA_COLUMNS.items():
+            if col not in existing_s:
+                await db.execute(f"ALTER TABLE sessions ADD COLUMN {col} {col_type}")
         # Старые записи: русские названия -> коды (для двух языков)
         for code, ru in (("fuel", "Бензин"), ("repair", "Ремонт"), ("parts", "Запчасти"), ("wash", "Мойка"),
                          ("insurance", "Страховка"), ("fine", "Штраф"), ("tax", "Налог"), ("other", "Другое")):
