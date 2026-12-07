@@ -63,8 +63,12 @@ def now_str() -> str:
     return datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
+CURRENCY = "$"  # все суммы в долларах (целые)
+
+
 def money(n, lang: str = "ru") -> str:
-    return f"{int(n or 0):,}".replace(",", " ") + (" so'm" if lang == "uz" else " сум")
+    n = int(n or 0)
+    return ("−" if n < 0 else "") + CURRENCY + f"{abs(n):,}".replace(",", " ")
 
 
 def days_word(lang: str = "ru") -> str:

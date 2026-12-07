@@ -353,7 +353,7 @@ function todayText() {
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num = n => (Math.round(Number(n) || 0)).toLocaleString("ru-RU").replace(/ /g, " ");
-const money = n => num(n) + T(" сум", " so'm");
+const money = n => (Number(n) < 0 ? "−" : "") + "$" + num(Math.abs(Number(n) || 0));
 const d = iso => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "—";
 const dm = iso => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) : "";
 const daysW = () => T("сут.", "kun");
@@ -876,7 +876,7 @@ function payForm(parentBody, b, kind) {
     <div class="card"><div class="muted">${T("Бронь", "Bron")} #${b.id} · ${esc(b.car_name)} · ${esc(b.client_name)}</div></div>
     <label class="f"><span>${T("Как получили деньги", "Pul qanday olindi")}</span><div class="seg" id="pm">
       <button class="on" data-m="cash">💵 ${T("Наличные", "Naqd")}</button><button data-m="card">💳 ${T("Карта", "Karta")}</button></div></label>
-    <label class="f"><span>${T("Сумма", "Summa")}, ${T("сум", "so'm")}</span><input class="in" id="pa" inputmode="numeric" value="${def || ""}"></label>
+    <label class="f"><span>${T("Сумма", "Summa")}, $</span><input class="in" id="pa" inputmode="numeric" value="${def || ""}"></label>
     <button class="btn primary" id="psave">${T("Сохранить", "Saqlash")}</button>`);
   let method = "cash";
   segPick($("#pm", body), "m", v => method = v);
@@ -895,7 +895,7 @@ function priceForm(parentBody, b) {
   const body = openSheet(T("Цена брони", "Bron narxi"), `
     <div class="card"><div class="muted">${T("Бронь", "Bron")} #${b.id} · ${esc(b.car_name)} · ${esc(b.tariff)}<br>
       ${d(b.start_date)} — ${d(b.end_date)}</div></div>
-    <label class="f"><span>${T("Сумма за весь срок", "Butun muddat uchun summa")}, ${T("сум", "so'm")}</span>
+    <label class="f"><span>${T("Сумма за весь срок", "Butun muddat uchun summa")}, $</span>
       <input class="in" id="pz" inputmode="numeric" value="${b.total || ""}"></label>
     <p class="muted" style="font-size:13px">${T("Если бронь уже подтверждена, клиенту придёт сообщение с новой суммой.",
       "Bron tasdiqlangan bo'lsa, mijozga yangi summa haqida xabar boradi.")}</p>
@@ -965,12 +965,13 @@ function addMonths(iso, n) {
   const r = new Date(y, m - 1 + n, Math.min(dd, last));
   return `${r.getFullYear()}-${String(r.getMonth() + 1).padStart(2, "0")}-${String(r.getDate()).padStart(2, "0")}`;
 }
-function newBookingForm() {
-  const cars = META.cars.filter(c => c.status !== "repair");
+function newBookingForm(preCarId) {
+  if (preCarId && typeof preCarId !== "number") preCarId = null;
+  const cars = META.cars.filter(c => c.status !== "repair" || c.id === preCarId);
   if (!cars.length) return toast(T("Сначала добавьте машину", "Avval mashina qo'shing"), true);
   const t = META.today;
-  const body = openSheet(T("Новая бронь", "Yangi bron"), `
-    <label class="f"><span>${T("Машина", "Mashina")}</span><select class="in" id="nc">${cars.map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(c.plate)} · ${carPriceShort(c)}</option>`).join("")}</select></label>
+  const body = openSheet(preCarId ? T("Сдать в аренду", "Ijaraga berish") : T("Новая бронь", "Yangi bron"), `
+    <label class="f"><span>${T("Машина", "Mashina")}</span><select class="in" id="nc">${cars.map(c => `<option value="${c.id}" ${c.id === preCarId ? "selected" : ""}>${esc(c.name)} · ${esc(c.plate)} · ${carPriceShort(c)}</option>`).join("")}</select></label>
     <label class="f"><span>${T("Тариф", "Tarif")}</span><div class="seg" id="nrt">
       <button data-r="day">💵 ${T("Сутки", "Kunlik")}</button><button data-r="month">📆 ${T("Месяц", "Oylik")}</button>
       <button data-r="custom">🤝 ${T("Договорная", "Kelishilgan")}</button></div></label>
@@ -981,8 +982,8 @@ function newBookingForm() {
     <label class="f" id="neWrap"><span>${T("Возврат", "Qaytarish")}</span><input class="in" type="date" id="ne" min="${t}"></label>
     <label class="f hidden" id="nmWrap"><span>${T("Месяцев", "Oylar")}</span><select class="in" id="nmo">${[1,2,3,4,5,6,9,12].map(m => `<option value="${m}">${m}</option>`).join("")}</select></label></div>
     <div class="muted hidden" id="nEnd" style="margin:-6px 0 12px"></div>
-    <label class="f"><span>${T("Сумма за весь срок", "Butun muddat uchun summa")}, ${T("сум", "so'm")}</span><input class="in" id="nt" inputmode="numeric"></label>
-    <label class="f"><span>${T("Залог", "Garov")}, ${T("сум", "so'm")}</span><input class="in" id="nd" inputmode="numeric"></label>
+    <label class="f"><span>${T("Сумма за весь срок", "Butun muddat uchun summa")}, $</span><input class="in" id="nt" inputmode="numeric"></label>
+    <label class="f"><span>${T("Залог", "Garov")}, $</span><input class="in" id="nd" inputmode="numeric"></label>
     <label class="f"><span>${T("Комментарий", "Izoh")}</span><input class="in" id="nm"></label>
     <label class="f" id="nowWrap"><span>${T("Клиент в офисе — выдать машину сейчас?", "Mijoz ofisda — mashinani hozir berasizmi?")}</span><div class="seg" id="nnow">
       <button data-v="1" class="on">🔑 ${T("Да, выдать сейчас", "Ha, hozir berish")}</button><button data-v="0">${T("Только бронь", "Faqat bron")}</button></div></label>
@@ -1073,6 +1074,7 @@ function renderCar(body, c) {
       ${Object.entries(META.doc_fields).map(([k, t]) => `<div class="row"><span>${esc(t)}</span><b>${T("до ", "")}${d(c[k])}${T("", " gacha")}</b></div>`).join("")}
       ${c.warnings.map(w => `<div class="red" style="margin-top:4px">${esc(w)}</div>`).join("")}
     </div>
+    ${["free", "repair"].includes(c.status) ? `<button class="btn dark" id="crent">🔑 ${T("Сдать в аренду", "Ijaraga berish")}</button>` : ""}
     <div id="cst">${(c.status_actions || []).map(a => a === "repair"
         ? `<button class="btn red" data-s="repair">🔧 ${T("Отправить в ремонт", "Ta'mirga yuborish")}</button>`
         : a === "free" ? `<button class="btn green" data-s="free">🟢 ${T("Ремонт окончен — свободна", "Ta'mir tugadi — bo'sh")}</button>`
@@ -1108,6 +1110,8 @@ function renderCar(body, c) {
     } catch (err) { fail(err); }
   };
   $("#cedit", body).onclick = () => carForm(c, body);
+  const cr = $("#crent", body);
+  if (cr) cr.onclick = async () => { try { META = await api("/api/meta"); } catch (e) {} newBookingForm(c.id); };
   $("#cexp", body).onclick = () => expenseForm(c.id, reload);
   bindExpenseDelete(body, () => reload().catch(fail));
 }
@@ -1152,7 +1156,7 @@ function carForm(c, parentBody) {
 function expenseForm(carId, after) {
   const body = openSheet(T("Новый расход", "Yangi xarajat"), `
     <label class="f"><span>${T("Вид расхода", "Xarajat turi")}</span><div class="seg" id="ec">${Object.entries(META.categories).map(([k, t]) => `<button data-c="${esc(k)}">${esc(t)}</button>`).join("")}</div></label>
-    <label class="f"><span>${T("Сумма", "Summa")}, ${T("сум", "so'm")}</span><input class="in" id="ea" inputmode="numeric"></label>
+    <label class="f"><span>${T("Сумма", "Summa")}, $</span><input class="in" id="ea" inputmode="numeric"></label>
     <label class="f"><span>${T("Машина", "Mashina")}</span><select class="in" id="ecar"><option value="">${T("Общий расход (не на машину)", "Umumiy xarajat (mashinaga emas)")}</option>
       ${META.cars.map(c => `<option value="${c.id}" ${c.id === carId ? "selected" : ""}>${esc(c.name)} · ${esc(c.plate)}</option>`).join("")}</select></label>
     <label class="f"><span>${T("Дата", "Sana")}</span><input class="in" type="date" id="edt" value="${META.today}"></label>

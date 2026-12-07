@@ -1,6 +1,6 @@
 from aiogram import Router
 
-from . import app, bookings, cars, clients, common, payments, reports
+from . import app, bookings, cars, clients, common, payments, rentout, reports
 from .filters import IsAdmin
 
 
@@ -14,6 +14,7 @@ def build_router() -> Router:
         bookings.router,
         payments.router,
         cars.router,
+        rentout.router,
         clients.router,
         reports.router,
         app.router,

@@ -190,9 +190,9 @@ async def price_start(call: CallbackQuery, callback_data: BookingCB, state: FSMC
     current = money(b["total_price"], lang) if b["total_price"] else tr(lang, "не указана", "kiritilmagan")
     await call.message.answer(
         tr(lang, f"💵 <b>Цена брони #{b['id']}</b> за весь срок ({tariff_text(b, lang)}, {d(b['start_date'])} — "
-                 f"{d(b['end_date'])})\nСейчас: {current}\n\nНапишите сумму цифрами, например <code>4500000</code>",
+                 f"{d(b['end_date'])})\nСейчас: {current}\n\nНапишите сумму цифрами, например <code>350</code>",
            f"💵 <b>#{b['id']} bron narxi</b> butun muddat uchun ({tariff_text(b, lang)}, {d(b['start_date'])} — "
-           f"{d(b['end_date'])})\nHozir: {current}\n\nSummani raqam bilan yozing, masalan <code>4500000</code>"),
+           f"{d(b['end_date'])})\nHozir: {current}\n\nSummani raqam bilan yozing, masalan <code>350</code>"),
         reply_markup=cancel_kb(lang))
     await call.answer()
 
@@ -201,8 +201,8 @@ async def price_start(call: CallbackQuery, callback_data: BookingCB, state: FSMC
 async def price_save(message: Message, state: FSMContext, bot: Bot, lang: str):
     amount = parse_amount(message.text)
     if not amount:
-        return await message.answer(tr(lang, "Введите сумму цифрами, например <code>4500000</code>",
-                                       "Summani raqam bilan kiriting, masalan <code>4500000</code>"))
+        return await message.answer(tr(lang, "Введите сумму цифрами, например <code>350</code>",
+                                       "Summani raqam bilan kiriting, masalan <code>350</code>"))
     data = await state.get_data()
     await state.clear()
     try:

@@ -130,7 +130,14 @@ async def car_card(car_id: int, lang: str):
         lines.append(tr(lang, "🗓 Следующая бронь: ", "🗓 Keyingi bron: ") + f"{d(next_b['start_date'])} — {d(next_b['end_date'])}")
 
     kb = InlineKeyboardBuilder()
-    for act in await services.car_status_actions(car):
+    lead = 0
+    if car["status"] in ("free", "repair"):
+        kb.button(text=tr(lang, "🔑 Сдать в аренду", "🔑 Ijaraga berish"), callback_data=CarCB(action="rent", id=car_id),
+                  style="primary")
+        lead += 1
+    status_actions = await services.car_status_actions(car)
+    lead += len(status_actions)
+    for act in status_actions:
         if act == "repair":
             kb.button(text=tr(lang, "🔧 Отправить в ремонт", "🔧 Ta'mirga yuborish"),
                       callback_data=CarCB(action="status", id=car_id, value="repair"), style="danger")
@@ -155,7 +162,7 @@ async def car_card(car_id: int, lang: str):
     if active:
         kb.button(text=tr(lang, "📄 Открыть текущую аренду", "📄 Joriy ijarani ochish"),
                   callback_data=BookingCB(action="open", id=active["id"]))
-    kb.adjust(2, 3, 3, 3, 1)
+    kb.adjust(*([1] * lead), 3, 3, 3, 1)
     return "\n".join(lines), kb.as_markup()
 
 
@@ -230,10 +237,10 @@ async def add_name(message: Message, state: FSMContext, lang: str):
 async def add_plate(message: Message, state: FSMContext, lang: str):
     await state.update_data(plate=message.text.strip().upper()[:20])
     await state.set_state(AddCar.price)
-    await message.answer(tr(lang, "Цена за сутки (сум)? Например: <code>350000</code>\n"
+    await message.answer(tr(lang, "Цена за сутки ($)? Например: <code>35</code>\n"
                                   "Если посуточно не сдаёте — напишите <code>0</code>. Цену за месяц и договорную "
                                   "включите потом в карточке машины.",
-                            "Bir kunlik narx (so'm)? Masalan: <code>350000</code>\n"
+                            "Bir kunlik narx ($)? Masalan: <code>35</code>\n"
                             "Kunlik bermasangiz — <code>0</code> yozing. Oylik narx va kelishilgan narxni "
                             "keyin mashina kartasida yoqasiz."), reply_markup=cancel_kb(lang))
 
@@ -242,12 +249,12 @@ async def add_plate(message: Message, state: FSMContext, lang: str):
 async def add_price(message: Message, state: FSMContext, lang: str):
     price = parse_amount(message.text)
     if price is None:
-        return await message.answer(tr(lang, "Введите цену цифрами, например <code>350000</code> или <code>0</code>",
-                                       "Narxni raqam bilan kiriting, masalan <code>350000</code> yoki <code>0</code>"))
+        return await message.answer(tr(lang, "Введите цену цифрами, например <code>35</code> или <code>0</code>",
+                                       "Narxni raqam bilan kiriting, masalan <code>35</code> yoki <code>0</code>"))
     await state.update_data(price=price)
     await state.set_state(AddCar.deposit)
-    await message.answer(tr(lang, "Залог (сум)? Если без залога — напишите <code>0</code>",
-                            "Garov (so'm)? Garovsiz bo'lsa — <code>0</code> yozing"), reply_markup=cancel_kb(lang))
+    await message.answer(tr(lang, "Залог ($)? Если без залога — напишите <code>0</code>",
+                            "Garov ($)? Garovsiz bo'lsa — <code>0</code> yozing"), reply_markup=cancel_kb(lang))
 
 
 @router.message(AddCar.deposit, TEXT_INPUT)
@@ -338,8 +345,8 @@ async def price_start(call: CallbackQuery, callback_data: CarCB, state: FSMConte
     await state.update_data(car_id=callback_data.id, field=callback_data.value)
     what = tr(lang, "за сутки", "kunlik") if callback_data.value == "day" else tr(lang, "за месяц", "oylik")
     await call.message.answer(
-        tr(lang, f"Цена {what} (сум)? Например <code>9000000</code>.\n<code>0</code> — не сдавать так.",
-           f"{what.capitalize()} narx (so'm)? Masalan <code>9000000</code>.\n<code>0</code> — bunday bermaslik."),
+        tr(lang, f"Цена {what} ($)? Например <code>700</code>.\n<code>0</code> — не сдавать так.",
+           f"{what.capitalize()} narx ($)? Masalan <code>700</code>.\n<code>0</code> — bunday bermaslik."),
         reply_markup=cancel_kb(lang))
     await call.answer()
 

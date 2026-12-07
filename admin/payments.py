@@ -127,8 +127,8 @@ async def pay_method(call: CallbackQuery, callback_data: PayCB, state: FSMContex
     kb.adjust(1)
     await call.message.edit_text(
         f"<b>{kind_title(kind, lang)}</b> — #{b['id']} ({lbl(METHOD, method, lang)})\n\n"
-        + tr(lang, "Нажмите кнопку с суммой или напишите сумму цифрами, например <code>500000</code>",
-             "Summa tugmasini bosing yoki summani raqam bilan yozing, masalan <code>500000</code>"),
+        + tr(lang, "Нажмите кнопку с суммой или напишите сумму цифрами, например <code>100</code>",
+             "Summa tugmasini bosing yoki summani raqam bilan yozing, masalan <code>100</code>"),
         reply_markup=kb.as_markup())
     await call.answer()
 
@@ -152,8 +152,8 @@ async def pay_quick(call: CallbackQuery, callback_data: PayCB, state: FSMContext
 async def pay_amount(message: Message, state: FSMContext, lang: str):
     amount = parse_amount(message.text)
     if not amount:
-        return await message.answer(tr(lang, "Введите сумму цифрами, например <code>500000</code>",
-                                       "Summani raqam bilan kiriting, masalan <code>500000</code>"))
+        return await message.answer(tr(lang, "Введите сумму цифрами, например <code>100</code>",
+                                       "Summani raqam bilan kiriting, masalan <code>100</code>"))
     data = await state.get_data()
     await save_payment(message, state, data["booking_id"], data["kind"], data["method"], amount, lang)
 

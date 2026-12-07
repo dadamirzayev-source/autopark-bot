@@ -19,10 +19,10 @@ async def main():
     now = now_str()
 
     cars = [
-        ("Chevrolet Cobalt белый", "01 A 123 BC", 350_000, 1_000_000, "free", day(5), day(120), day(40)),
-        ("Chevrolet Gentra серая", "01 B 456 CD", 400_000, 1_500_000, "rented", day(200), day(3), day(60)),
-        ("Chevrolet Malibu 2 чёрный", "01 C 789 DE", 800_000, 3_000_000, "rented", day(150), day(90), day(-2)),
-        ("Kia K5 белая", "01 D 321 EF", 900_000, 3_000_000, "free", day(300), day(250), day(100)),
+        ("Chevrolet Cobalt белый", "01 A 123 BC", 35, 100, "free", day(5), day(120), day(40)),
+        ("Chevrolet Gentra серая", "01 B 456 CD", 40, 150, "rented", day(200), day(3), day(60)),
+        ("Chevrolet Malibu 2 чёрный", "01 C 789 DE", 80, 300, "rented", day(150), day(90), day(-2)),
+        ("Kia K5 белая", "01 D 321 EF", 90, 300, "free", day(300), day(250), day(100)),
     ]
     car_ids = []
     for c in cars:
@@ -69,17 +69,17 @@ async def main():
         )
 
     # Новая бронь — ждёт ответа
-    await booking(3, 0, 1, 4, "pending", 900_000, 3_000_000)
+    await booking(3, 0, 1, 4, "pending", 90, 300)
     # Подтверждена, выдача сегодня
-    await booking(0, 1, 0, 3, "confirmed", 350_000, 1_000_000)
+    await booking(0, 1, 0, 3, "confirmed", 35, 100)
     # В аренде, возврат сегодня, оплачена частично, залог принят
-    b = await booking(1, 2, -3, 0, "active", 400_000, 1_500_000, "held")
-    await pay(b, 800_000, "cash")
-    await pay(b, 1_500_000, "cash", "deposit_in")
+    b = await booking(1, 2, -3, 0, "active", 40, 150, "held")
+    await pay(b, 80, "cash")
+    await pay(b, 150, "cash", "deposit_in")
     # Просрочка: должен был вернуть 2 дня назад
-    b = await booking(2, 3, -5, -2, "active", 800_000, 3_000_000, "held")
-    await pay(b, 2_400_000, "card")
-    await pay(b, 3_000_000, "cash", "deposit_in")
+    b = await booking(2, 3, -5, -2, "active", 80, 300, "held")
+    await pay(b, 240, "card")
+    await pay(b, 300, "cash", "deposit_in")
 
     print("✅ Тестовые данные добавлены: 4 машины, 4 клиента, 4 брони.")
 
