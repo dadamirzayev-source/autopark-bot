@@ -15,7 +15,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from admin.bookings import notify_admins_new_booking
 from config import FILES_DIR, OWNER_PHONE
-from db import execute, fetchone, get_or_create_client
+from db import execute, fetchone, find_client_by_phone, get_or_create_client, merge_clients
 from i18n import both, tr
 from utils import RATE_TYPE, add_months, car_rates, d, days_word, lbl, money, now_str, rent_days, today
 
@@ -310,6 +310,7 @@ async def got_contact(message: Message, state: FSMContext, lang: str):
         "WHERE tg_id = ?",
         (phone, name, message.from_user.id),
     )
+    await merge_office_client(message.from_user.id, phone)
     await message.answer(tr(lang, "Спасибо! ✅", "Rahmat! ✅"), reply_markup=main_menu(lang))
     await next_step(message, message.from_user.id, state, lang)
 
@@ -322,6 +323,7 @@ async def got_phone_text(message: Message, state: FSMContext, lang: str):
                                        "Raqamga o'xshamayapti. Misol: <code>+998 90 123 45 67</code>"))
     phone = "+" + digits if len(digits) > 9 else "+998" + digits
     await execute("UPDATE clients SET phone = ? WHERE tg_id = ?", (phone, message.from_user.id))
+    await merge_office_client(message.from_user.id, phone)
     await message.answer(tr(lang, "Спасибо! ✅", "Rahmat! ✅"), reply_markup=main_menu(lang))
     await next_step(message, message.from_user.id, state, lang)
 
@@ -330,6 +332,17 @@ async def got_phone_text(message: Message, state: FSMContext, lang: str):
 async def phone_cancel(message: Message, state: FSMContext, lang: str):
     await state.clear()
     await message.answer(tr(lang, "Бронирование отменено", "Bron qilish bekor qilindi"), reply_markup=main_menu(lang))
+
+
+async def merge_office_client(tg_id: int, phone: str):
+    """Если клиент раньше брал машину в офисе (карточка без Telegram с тем же номером) —
+    объединяем: его прошлые аренды и документы появятся в боте."""
+    me = await fetchone("SELECT * FROM clients WHERE tg_id = ?", (tg_id,))
+    if not me:
+        return
+    office = await find_client_by_phone(phone, exclude_id=me["id"])
+    if office and not office["tg_id"]:
+        await merge_clients(me["id"], office["id"])
 
 
 async def _save_document(message: Message, bot: Bot, kind: str, lang: str) -> bool:

@@ -6,7 +6,7 @@ from html import escape
 from aiogram import F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.filters.callback_data import CallbackData
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
@@ -33,6 +33,32 @@ def lang_kb():
 @router.message(Command("myid"))
 async def my_id(message: Message):
     await message.answer(f"Telegram ID: <code>{message.from_user.id}</code>")
+
+
+@router.message(CommandStart(deep_link=True, magic=F.args.startswith("link_")))
+async def link_from_office(message: Message, command: CommandObject, state: FSMContext, lang: str, lang_set: bool):
+    """Клиент из офиса отсканировал QR-код: привязываем его Telegram к карточке."""
+    from db import attach_telegram, fetchone
+    user = message.from_user
+    await state.clear()
+    if user.id in ADMIN_IDS:
+        return await message.answer("ℹ️ Bu havola mijoz uchun — uni mijoz skanerlashi kerak.\n"
+                                    "ℹ️ Это ссылка для клиента — её должен отсканировать клиент.")
+    token = (command.args or "")[5:]
+    client = await fetchone("SELECT * FROM clients WHERE link_token = ?", (token,)) if token else None
+    if not client:
+        await message.answer("⚠️ Havola eskirgan. Ofisdan yangisini so'rang.\n⚠️ Ссылка устарела. Попросите новую в офисе.")
+    else:
+        await attach_telegram(client["id"], user.id, user.full_name)
+        await message.answer(f"✅ <b>{escape(BRAND_NAME)}</b>\n\n"
+                             "Siz botga ulandingiz: bronlaringiz va eslatmalar shu yerda bo'ladi.\n"
+                             "Вы подключены к боту: здесь ваши брони и напоминания.")
+    if not lang_set:
+        return await message.answer(LANG_PROMPT, reply_markup=lang_kb())
+    from client.keyboards import main_menu
+    from client.texts import WELCOME
+    await message.answer(WELCOME[lang].format(name=escape(user.first_name or ""), brand=escape(BRAND_NAME)),
+                         reply_markup=main_menu(lang))
 
 
 @router.message(Command("lang"))

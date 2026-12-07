@@ -135,6 +135,10 @@ CAR_EXTRA_COLUMNS = {
     "price_negotiable": "INTEGER NOT NULL DEFAULT 0",  # 1 — можно по договорной цене
 }
 
+CLIENT_EXTRA_COLUMNS = {
+    "link_token": "TEXT",  # для ссылки/QR «подключиться к боту» (клиент из офиса)
+}
+
 BOOKING_EXTRA_COLUMNS = {
     "rate_type": "TEXT NOT NULL DEFAULT 'day'",  # day | month | custom (договорная)
     "months": "INTEGER NOT NULL DEFAULT 0",       # для помесячной аренды
@@ -150,6 +154,11 @@ async def init_db():
         for col, col_type in CAR_EXTRA_COLUMNS.items():
             if col not in existing:
                 await db.execute(f"ALTER TABLE cars ADD COLUMN {col} {col_type}")
+        async with db.execute("PRAGMA table_info(clients)") as cur:
+            existing_c = {row["name"] for row in await cur.fetchall()}
+        for col, col_type in CLIENT_EXTRA_COLUMNS.items():
+            if col not in existing_c:
+                await db.execute(f"ALTER TABLE clients ADD COLUMN {col} {col_type}")
         async with db.execute("PRAGMA table_info(bookings)") as cur:
             existing_b = {row["name"] for row in await cur.fetchall()}
         for col, col_type in BOOKING_EXTRA_COLUMNS.items():
@@ -232,6 +241,67 @@ async def get_or_create_client(tg_id: int, full_name: str) -> dict:
         "INSERT INTO clients (tg_id, full_name, created_at) VALUES (?, ?, ?)",
         (tg_id, full_name or "", now_str()),
     )
+    return await fetchone("SELECT * FROM clients WHERE id = ?", (client_id,))
+
+
+def phone_digits(phone: str | None) -> str:
+    """Последние 9 цифр номера — так одинаково сравниваются +998 90..., 90..., 998-90-..."""
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    return digits[-9:]
+
+
+async def find_client_by_phone(phone: str, exclude_id: int = 0) -> dict | None:
+    tail = phone_digits(phone)
+    if len(tail) < 9:
+        return None
+    return await fetchone(
+        "SELECT * FROM clients WHERE id != ? AND REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', ''), "
+        "'(', '') LIKE ? ORDER BY id LIMIT 1", (exclude_id, f"%{tail}"))
+
+
+async def merge_clients(keep_id: int, drop_id: int) -> dict:
+    """Переносит брони и данные клиента drop в keep и удаляет drop.
+    Нужно, когда клиент из офиса потом сам пришёл в бот."""
+    keep = await fetchone("SELECT * FROM clients WHERE id = ?", (keep_id,))
+    drop = await fetchone("SELECT * FROM clients WHERE id = ?", (drop_id,))
+    if not keep or not drop or keep_id == drop_id:
+        return keep
+    await execute("UPDATE bookings SET client_id = ? WHERE client_id = ?", (keep_id, drop_id))
+    for col in ("phone", "passport_photo", "license_photo"):
+        if not keep[col] and drop[col]:
+            await execute(f"UPDATE clients SET {col} = ? WHERE id = ?", (drop[col], keep_id))
+    if (not keep["full_name"]) and drop["full_name"]:
+        await execute("UPDATE clients SET full_name = ? WHERE id = ?", (drop["full_name"], keep_id))
+    if drop["blacklisted"]:
+        await execute("UPDATE clients SET blacklisted = 1 WHERE id = ?", (keep_id,))
+    tg = drop["tg_id"]
+    await execute("DELETE FROM clients WHERE id = ?", (drop_id,))
+    if tg and not keep["tg_id"]:
+        await execute("UPDATE clients SET tg_id = ? WHERE id = ?", (tg, keep_id))
+    return await fetchone("SELECT * FROM clients WHERE id = ?", (keep_id,))
+
+
+async def link_token(client_id: int) -> str:
+    import secrets
+    c = await fetchone("SELECT link_token FROM clients WHERE id = ?", (client_id,))
+    if c and c["link_token"]:
+        return c["link_token"]
+    token = secrets.token_urlsafe(9)
+    await execute("UPDATE clients SET link_token = ? WHERE id = ?", (token, client_id))
+    return token
+
+
+async def attach_telegram(client_id: int, tg_id: int, full_name: str = "") -> dict:
+    """Привязывает Telegram к клиенту (по ссылке из офиса). Если у этого Telegram уже была
+    своя карточка — объединяет их в карточку из офиса."""
+    other = await fetchone("SELECT * FROM clients WHERE tg_id = ? AND id != ?", (tg_id, client_id))
+    if other:
+        await execute("UPDATE clients SET tg_id = NULL WHERE id = ?", (other["id"],))
+        await merge_clients(client_id, other["id"])
+    await execute("UPDATE clients SET tg_id = ?, link_token = NULL WHERE id = ?", (tg_id, client_id))
+    c = await fetchone("SELECT * FROM clients WHERE id = ?", (client_id,))
+    if not c["full_name"] and full_name:
+        await execute("UPDATE clients SET full_name = ? WHERE id = ?", (full_name, client_id))
     return await fetchone("SELECT * FROM clients WHERE id = ?", (client_id,))
 
 

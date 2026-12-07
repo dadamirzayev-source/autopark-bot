@@ -270,6 +270,23 @@ class Panel:
             raise web.HTTPNotFound()
         return web.FileResponse(full, headers={"Cache-Control": "private, max-age=86400"})
 
+    async def client_find(self, req):
+        return _json(await api.client_find(req.query.get("phone", ""), _lang(req)))
+
+    async def client_doc_upload(self, req):
+        cid, kind = int(req.match_info["id"]), req.match_info["kind"]
+        _, photos = await self._read_photos(req)
+        if not photos:
+            raise ApiError(tr(_lang(req), "Выберите фото", "Rasmni tanlang"))
+        path = await self._save("clients", f"{cid}_{kind}.jpg", photos[0])
+        await api.client_set_doc(cid, kind, path, _lang(req))
+        return _json({"message": tr(_lang(req), "Фото сохранено", "Rasm saqlandi"), "client": await api.client(cid, _lang(req))})
+
+    async def client_link(self, req):
+        if not getattr(self, "bot_username", None):
+            self.bot_username = (await self.bot.get_me()).username
+        return _json(await api.client_link(int(req.match_info["id"]), self.bot_username, _lang(req)))
+
     async def client_doc(self, req):
         full = self._safe_file(await api.client_doc_path(int(req.match_info["id"]), req.match_info["kind"]))
         if not full:
@@ -394,6 +411,9 @@ class Panel:
         r.add_post(r"/api/clients/{id:\d+}/block", self.client_block)
         r.add_post(r"/api/clients/{id:\d+}/message", self.client_message)
         r.add_get(r"/api/clients/{id:\d+}/doc/{kind:passport|license}", self.client_doc)
+        r.add_post(r"/api/clients/{id:\d+}/doc/{kind:passport|license}", self.client_doc_upload)
+        r.add_get("/api/clients/find", self.client_find)
+        r.add_get(r"/api/clients/{id:\d+}/link", self.client_link)
         r.add_get("/api/finance", self.finance)
         r.add_post("/api/expenses", self.expense_add)
         r.add_post(r"/api/expenses/{id:\d+}/delete", self.expense_delete)

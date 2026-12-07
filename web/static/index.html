@@ -227,6 +227,14 @@ textarea.in{min-height:80px;resize:vertical}
 .keypad button svg.ic{width:30px;height:30px}
 .keypad button.bio{background:rgba(251,191,36,.22);color:#fbbf24}
 .link-btn{background:none;border:0;color:#dbe6ff;text-decoration:underline;font-size:15px;padding:8px;cursor:pointer}
+.found{border-radius:14px;padding:10px 12px;margin:-6px 0 14px;font-size:14px;background:var(--blue-bg);color:#1e3a8a}
+.found.bad{background:var(--red-bg);color:var(--red)}
+.qr-box{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:18px;text-align:center;margin-bottom:14px}
+.qr-box img{width:240px;height:240px;image-rendering:pixelated}
+.link-text{word-break:break-all;font-size:13px;color:var(--muted);margin-top:8px}
+.doc-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.doc-btns label{flex:1}
+.doc-btns .btn{margin:0;padding:11px;font-size:14px}
 table.t{width:100%;border-collapse:collapse;font-size:14px}
 table.t td,table.t th{padding:9px 4px;border-bottom:1px solid var(--line);text-align:right}
 table.t td:first-child,table.t th:first-child{text-align:left}
@@ -726,10 +734,63 @@ function segPick(root, attr, cb) {
     root.querySelectorAll("button").forEach(y => y.classList.toggle("on", y === x)); };
 }
 
+/* ---------- клиент из офиса: документы и подключение к боту ---------- */
+function officeButtons(clientId, hasTg, hasPass, hasLic) {
+  const docBtn = (kind, label) => `<label><span class="btn">${ICON.camera}${label}</span>
+    <input type="file" accept="image/*" class="hidden" data-doc="${kind}" data-cid="${clientId}"></label>`;
+  return `<div class="doc-btns">
+    ${hasPass ? "" : docBtn("passport", T("Паспорт", "Pasport"))}
+    ${hasLic ? "" : docBtn("license", T("Права", "Guvohnoma"))}
+    ${hasTg ? "" : `<button class="btn dark" data-link="${clientId}" style="flex:1 1 100%">🔗 ${T("Подключить к боту (QR)", "Botga ulash (QR)")}</button>`}
+  </div>`;
+}
+function bindOfficeButtons(root, reload) {
+  root.querySelectorAll("input[data-doc]").forEach(inp => inp.onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const fd = new FormData(); fd.append("photo", f, f.name || "doc.jpg");
+    toast(T("Загружаю фото…", "Rasm yuklanmoqda…"));
+    try {
+      const r = await api(`/api/clients/${inp.dataset.cid}/doc/${inp.dataset.doc}`, {method: "POST", body: fd});
+      toast(r.message); reload();
+    } catch (err) { fail(err); }
+  });
+  root.querySelectorAll("[data-link]").forEach(b => b.onclick = () => linkSheet(+b.dataset.link, reload));
+}
+async function linkSheet(clientId, after) {
+  const body = openSheet(T("Подключить к боту", "Botga ulash"), loader());
+  try {
+    const x = await api(`/api/clients/${clientId}/link`);
+    if (x.linked) { body.innerHTML = `<div class="empty">✅ ${T("Клиент уже подключён к боту", "Mijoz botga ulangan")}</div>`; return; }
+    const sms = x.phone ? `sms:${x.phone.replace(/[^\d+]/g, "")}?body=${encodeURIComponent(x.sms)}` : "";
+    body.innerHTML = `
+      <div class="qr-box">${x.qr ? `<img src="${x.qr}" alt="QR">` : ""}
+        <p style="margin:12px 0 0"><b>${T("Покажите клиенту — пусть отсканирует камерой телефона", "Mijozga ko'rsating — telefon kamerasi bilan skanerlasin")}</b></p>
+        <div class="link-text">${esc(x.url)}</div></div>
+      <p class="muted" style="font-size:14px">${T("После этого клиент увидит свою бронь в боте и будет получать напоминания на своём языке.",
+        "Shundan so'ng mijoz botda broningi ko'radi va o'z tilida eslatmalar oladi.")}</p>
+      ${sms ? `<a class="btn primary" href="${sms}">✉️ ${T("Отправить ссылку по SMS", "Havolani SMS orqali yuborish")}</a>` : ""}
+      <button class="btn" id="lcopy">📋 ${T("Скопировать ссылку", "Havoladan nusxa olish")}</button>
+      <button class="btn" id="lcheck">🔄 ${T("Проверить подключение", "Ulanganini tekshirish")}</button>`;
+    $("#lcopy", body).onclick = async () => {
+      try { await navigator.clipboard.writeText(x.url); toast(T("Скопировано", "Nusxa olindi")); }
+      catch (e) { toast(x.url); }
+    };
+    $("#lcheck", body).onclick = async () => {
+      const r = await api(`/api/clients/${clientId}/link`);
+      if (r.linked) { toast(T("✅ Клиент подключён к боту", "✅ Mijoz botga ulandi")); await closeSheet(); if (after) after(); }
+      else toast(T("Пока не подключён — клиент должен открыть ссылку и нажать «Start»", "Hali ulanmagan — mijoz havolani ochib «Start» ni bosishi kerak"), true);
+    };
+  } catch (e) { fail(e); }
+}
+
 /* ---------- Бронь ---------- */
-async function openBooking(id) {
+async function openBooking(id, then) {
   const body = openSheet(T("Бронь", "Bron") + " #" + id, loader());
-  try { renderBooking(body, await api("/api/bookings/" + id)); } catch (e) { fail(e); }
+  try {
+    const b = await api("/api/bookings/" + id);
+    renderBooking(body, b);
+    if (then) then(body, b);
+  } catch (e) { fail(e); }
 }
 
 function renderBooking(body, b) {
@@ -775,6 +836,7 @@ function renderBooking(body, b) {
         ${tel ? `<a class="btn" href="${tel}">📞 ${T("Позвонить", "Qo'ng'iroq")}</a>` : `<span></span>`}
         ${b.has_tg ? `<button class="btn" data-a="msg">💬 ${T("Написать", "Yozish")}</button>` : `<span></span>`}</div>
       ${docs(b.client_id, b.has_passport, b.has_license)}
+      ${officeButtons(b.client_id, b.has_tg, b.has_passport, b.has_license)}
     </div>
     <div class="card"><h2>${T("Деньги", "Pul")}</h2>
       <div class="row"><span>${T("Сумма", "Summa")}</span><b>${b.total ? money(b.total) : `<span class="red">${T("не указана", "kiritilmagan")}</span>`}</b></div>
@@ -787,6 +849,7 @@ function renderBooking(body, b) {
     ${acts.join("")}`;
 
   body.querySelectorAll("[data-a]").forEach(btn => btn.onclick = () => bookingAction(body, b, btn.dataset.a));
+  bindOfficeButtons(body, async () => renderBooking(body, await api("/api/bookings/" + b.id)));
 }
 
 async function bookingAction(body, b, a) {
@@ -913,6 +976,7 @@ function newBookingForm() {
       <button data-r="custom">🤝 ${T("Договорная", "Kelishilgan")}</button></div></label>
     <label class="f"><span>${T("Имя клиента", "Mijoz ismi")}</span><input class="in" id="nn"></label>
     <label class="f"><span>${T("Телефон", "Telefon")}</span><input class="in" id="np" inputmode="tel" value="+998 "></label>
+    <div id="nfound"></div>
     <div class="btns2"><label class="f"><span>${T("Получение", "Olish")}</span><input class="in" type="date" id="ns" value="${t}" min="${t}"></label>
     <label class="f" id="neWrap"><span>${T("Возврат", "Qaytarish")}</span><input class="in" type="date" id="ne" min="${t}"></label>
     <label class="f hidden" id="nmWrap"><span>${T("Месяцев", "Oylar")}</span><select class="in" id="nmo">${[1,2,3,4,5,6,9,12].map(m => `<option value="${m}">${m}</option>`).join("")}</select></label></div>
@@ -920,7 +984,30 @@ function newBookingForm() {
     <label class="f"><span>${T("Сумма за весь срок", "Butun muddat uchun summa")}, ${T("сум", "so'm")}</span><input class="in" id="nt" inputmode="numeric"></label>
     <label class="f"><span>${T("Залог", "Garov")}, ${T("сум", "so'm")}</span><input class="in" id="nd" inputmode="numeric"></label>
     <label class="f"><span>${T("Комментарий", "Izoh")}</span><input class="in" id="nm"></label>
+    <label class="f" id="nowWrap"><span>${T("Клиент в офисе — выдать машину сейчас?", "Mijoz ofisda — mashinani hozir berasizmi?")}</span><div class="seg" id="nnow">
+      <button data-v="1" class="on">🔑 ${T("Да, выдать сейчас", "Ha, hozir berish")}</button><button data-v="0">${T("Только бронь", "Faqat bron")}</button></div></label>
     <button class="btn primary" id="nsave">${T("Создать бронь", "Bron yaratish")}</button>`);
+  let issueNow = true;
+  segPick($("#nnow", body), "v", v => issueNow = v === "1");
+  let findT;
+  $("#np", body).oninput = () => {
+    clearTimeout(findT);
+    findT = setTimeout(async () => {
+      const box = $("#nfound", body), ph = $("#np", body).value;
+      if (ph.replace(/\D/g, "").length < 9) { box.innerHTML = ""; return; }
+      try {
+        const x = await api("/api/clients/find?phone=" + encodeURIComponent(ph));
+        const c = x.client;
+        if (!c) { box.innerHTML = `<div class="found">🆕 ${T("Новый клиент", "Yangi mijoz")}</div>`; return; }
+        if (!$("#nn", body).value) $("#nn", body).value = c.name;
+        box.innerHTML = `<div class="found ${c.blacklisted || c.debt_total ? "bad" : ""}">👤 <b>${esc(c.name)}</b> · ${T("аренд", "ijaralar")}: ${c.rentals}
+          ${c.debt_total ? ` · ${T("долг", "qarz")} ${money(c.debt_total)}` : ""}
+          ${c.blacklisted ? `<br>⛔ <b>${T("В ЧЁРНОМ СПИСКЕ", "QORA RO'YXATDA")}</b>` : ""}
+          ${c.has_passport && c.has_license ? `<br>🪪 ${T("Документы уже есть", "Hujjatlar bor")}` : ""}</div>`;
+      } catch (e) {}
+    }, 400);
+  };
+  const syncNow = () => $("#nowWrap", body).classList.toggle("hidden", $("#ns", body).value !== t);
   let rate = "day";
   const car = () => cars.find(x => x.id == $("#nc", body).value);
   const setRate = r => {
@@ -946,6 +1033,7 @@ function newBookingForm() {
   $("#nc", body).onchange = pickDefaultRate;
   ["#ns", "#ne", "#nmo"].forEach(sel => $(sel, body).onchange = calc);
   pickDefaultRate();
+  $("#ns", body).addEventListener("change", syncNow);
   $("#nsave", body).onclick = async e => {
     e.target.disabled = true;
     try {
@@ -955,7 +1043,9 @@ function newBookingForm() {
         start: $("#ns", body).value, end: rate === "month" ? "" : $("#ne", body).value,
         total: $("#nt", body).value.replace(/\D/g, ""),
         deposit: $("#nd", body).value.replace(/\D/g, ""), comment: $("#nm", body).value}});
-      toast(r.message); closeSheet().then(() => openBooking(r.booking.id));
+      toast(r.message);
+      const now = issueNow && $("#ns", body).value === t;
+      closeSheet().then(() => openBooking(r.booking.id, now ? (bb, b) => actForm(bb, b, "issue") : null));
     } catch (err) { fail(err); e.target.disabled = false; }
   };
 }
@@ -1092,10 +1182,12 @@ function renderClient(body, c) {
     <div class="btns2" style="margin-bottom:8px">
       ${tel ? `<a class="btn" href="${tel}">📞 ${T("Позвонить", "Qo'ng'iroq")}</a>` : "<span></span>"}
       ${c.has_tg ? `<button class="btn" id="cmsg">💬 ${T("Написать", "Yozish")}</button>` : "<span></span>"}</div>
+    ${officeButtons(c.id, c.has_tg, c.has_passport, c.has_license)}<div style="height:10px"></div>
     <button class="btn ${c.blacklisted ? "" : "red"}" id="cblk">${c.blacklisted ? "✅ " + T("Убрать из чёрного списка", "Qora ro'yxatdan chiqarish") : "⛔ " + T("В чёрный список", "Qora ro'yxatga")}</button>
     <div class="group-title">${T("Брони", "Bronlar")}</div>
     ${c.bookings.length ? `<div class="list">${c.bookings.map(b => bookingItem(b)).join("")}</div>` : `<div class="empty">${T("Броней нет", "Bronlar yo'q")}</div>`}`;
   const m = $("#cmsg", body); if (m) m.onclick = () => messageForm(c.id, c.name);
+  bindOfficeButtons(body, async () => renderClient(body, await api("/api/clients/" + c.id)));
   $("#cblk", body).onclick = async () => {
     if (!c.blacklisted && !await confirmBox(T("Добавить клиента в чёрный список? Он не сможет бронировать через бот.",
         "Mijozni qora ro'yxatga qo'shasizmi? U bot orqali bron qila olmaydi."), T("Добавить", "Qo'shish"), true)) return;

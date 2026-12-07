@@ -129,7 +129,11 @@ async def client_card(client_id: int, lang: str):
         kb.button(text=cut(f"#{b['id']} {b['car_name']} · {dm(b['start_date'])}–{dm(b['end_date'])} · "
                            f"{lbl(BOOKING_STATUS, b['status'], lang)}"),
                   callback_data=BookingCB(action="open", id=b["id"]))
-    kb.button(text=tr(lang, "💬 Написать", "💬 Yozish"), callback_data=ClientCB(action="write", id=client_id))
+    if c["tg_id"]:
+        kb.button(text=tr(lang, "💬 Написать", "💬 Yozish"), callback_data=ClientCB(action="write", id=client_id))
+    else:
+        kb.button(text=tr(lang, "🔗 Ссылка на бот для клиента", "🔗 Mijoz uchun bot havolasi"),
+                  callback_data=ClientCB(action="link", id=client_id))
     if c["blacklisted"]:
         kb.button(text=tr(lang, "✅ Убрать из чёрного списка", "✅ Qora ro'yxatdan chiqarish"),
                   callback_data=ClientCB(action="unblock", id=client_id))
@@ -187,3 +191,24 @@ async def write_send(message: Message, state: FSMContext, lang: str):
             tr(lang, "❌ Не удалось отправить. Возможно, клиент ещё не писал боту или заблокировал бота. Позвоните: ",
                "❌ Yuborib bo'lmadi. Ehtimol, mijoz botga hali yozmagan yoki botni bloklagan. Qo'ng'iroq qiling: ")
             + escape(c["phone"] or tr(lang, "номер не указан", "raqam ko'rsatilmagan")))
+
+
+@router.callback_query(ClientCB.filter(F.action == "link"))
+async def client_link(call: CallbackQuery, callback_data: ClientCB, bot: Bot, lang: str):
+    """Клиент из офиса: ссылка, по которой его Telegram привяжется к карточке. Перешлите её клиенту."""
+    from db import link_token
+    c = await fetchone("SELECT * FROM clients WHERE id = ?", (callback_data.id,))
+    if not c:
+        return await call.answer()
+    if c["tg_id"]:
+        return await call.answer(tr(lang, "Клиент уже подключён к боту", "Mijoz botga ulangan"), show_alert=True)
+    me = await bot.get_me()
+    url = f"https://t.me/{me.username}?start=link_{await link_token(c['id'])}"
+    await call.message.answer(tr(lang, "Перешлите это сообщение клиенту (или покажите QR-код в приложении):",
+                                 "Bu xabarni mijozga yuboring (yoki ilovada QR-kodni ko'rsating):"))
+    await call.message.answer(
+        f"🚗 <b>{escape(c['full_name'] or '')}</b>\n\n"
+        f"Botimizga ulaning — broningiz va eslatmalar shu yerda:\n"
+        f"Подключитесь к нашему боту — здесь ваша бронь и напоминания:\n\n{url}",
+        disable_web_page_preview=True)
+    await call.answer()

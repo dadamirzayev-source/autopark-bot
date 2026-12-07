@@ -353,6 +353,54 @@ async def client_message(client_id: int, text: str, lang: str = "ru") -> dict:
     return {"message": tr(lang, "Отправлено", "Yuborildi")}
 
 
+async def client_find(phone: str, lang: str = "ru") -> dict:
+    """Клиент пришёл в офис: ищем по телефону, чтобы не заводить второй раз."""
+    from db import find_client_by_phone
+    c = await find_client_by_phone(phone)
+    if not c:
+        return {"client": None}
+    rows = await find_bookings("b.client_id = ?", (c["id"],))
+    debt = sum(b["total_price"] - b["paid"] for b in rows
+               if b["status"] in ("active", "completed") and b["total_price"] > b["paid"])
+    return {"client": {**client_row(c, lang), "rentals": len([b for b in rows if b["status"] in ("active", "completed")]),
+                       "debt_total": debt}}
+
+
+async def client_set_doc(client_id: int, kind: str, path: str, lang: str = "ru") -> dict:
+    if kind not in ("passport", "license"):
+        raise ApiError(tr(lang, "Неизвестный документ", "Noma'lum hujjat"))
+    if not await fetchone("SELECT id FROM clients WHERE id = ?", (client_id,)):
+        raise ApiError(tr(lang, "Клиент не найден", "Mijoz topilmadi"))
+    column = "passport_photo" if kind == "passport" else "license_photo"
+    await execute(f"UPDATE clients SET {column} = ? WHERE id = ?", (path, client_id))
+    return {"message": tr(lang, "Фото сохранено", "Rasm saqlandi")}
+
+
+async def client_link(client_id: int, bot_username: str, lang: str = "ru") -> dict:
+    """Ссылка и QR-код: клиент сканирует — его Telegram привязывается к карточке."""
+    from db import link_token
+    c = await fetchone("SELECT * FROM clients WHERE id = ?", (client_id,))
+    if not c:
+        raise ApiError(tr(lang, "Клиент не найден", "Mijoz topilmadi"))
+    if c["tg_id"]:
+        return {"linked": True}
+    url = f"https://t.me/{bot_username}?start=link_{await link_token(client_id)}"
+    qr = ""
+    try:
+        import base64
+        import io
+        import qrcode
+        img = qrcode.make(url, box_size=10, border=2)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        qr = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        pass  # без библиотеки qrcode — только ссылка
+    text = tr(lang, f"Здравствуйте! Подключитесь к нашему боту — там ваша бронь и напоминания: {url}",
+              f"Assalomu alaykum! Botimizga ulaning — u yerda broningiz va eslatmalar: {url}")
+    return {"linked": False, "url": url, "qr": qr, "phone": c["phone"] or "", "sms": text}
+
+
 async def client_doc_path(client_id: int, kind: str) -> str | None:
     c = await fetchone("SELECT passport_photo, license_photo FROM clients WHERE id = ?", (client_id,))
     if not c:

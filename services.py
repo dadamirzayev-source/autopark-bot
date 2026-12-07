@@ -5,7 +5,7 @@ lang — язык того, кто нажал (Шавкат): на нём воз
 """
 from html import escape
 
-from db import execute, fetchone, find_conflict, get_booking
+from db import execute, fetchone, find_client_by_phone, find_conflict, get_booking
 from i18n import tr
 from notify import send_to_client
 from utils import add_months, d, money, now_str, rent_days
@@ -220,12 +220,7 @@ async def create_booking(car_id: int, full_name: str, phone: str, start: str, en
     conflict = await find_conflict(car_id, start, end)
     if conflict:
         raise ServiceError(_busy_msg(conflict, lang))
-    digits = "".join(ch for ch in phone if ch.isdigit())
-    client = None
-    if digits:
-        client = await fetchone(
-            "SELECT * FROM clients WHERE REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', '') LIKE ?",
-            (f"%{digits[-9:]}",))
+    client = await find_client_by_phone(phone)
     if not client:
         client_id = await execute("INSERT INTO clients (full_name, phone, created_at) VALUES (?, ?, ?)",
                                   (full_name.strip()[:100], phone.strip()[:30], now_str()))
