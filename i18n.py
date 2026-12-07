@@ -61,9 +61,9 @@ class LangMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
-BTN_LANG = {"ru": "🌐 Язык", "uz": "🌐 Til"}
+BTN_LANG = {"ru": "🌐 Til / Язык", "uz": "🌐 Til / Язык"}
 LANG_PROMPT = "🇺🇿 Tilni tanlang\n🇷🇺 Выберите язык"
 LANG_DONE = {
-    "ru": "✅ Язык: русский. Сменить можно в любой момент кнопкой «🌐 Язык» или командой /lang.",
-    "uz": "✅ Til: o'zbekcha. Tilni istalgan vaqtda «🌐 Til» tugmasi yoki /lang buyrug'i orqali o'zgartirishingiz mumkin.",
+    "ru": "✅ Язык: русский. Сменить можно в любой момент кнопкой «🌐 Til / Язык» или командой /lang.",
+    "uz": "✅ Til: o'zbekcha. Tilni istalgan vaqtda «🌐 Til / Язык» tugmasi yoki /lang buyrug'i orqali o'zgartirishingiz mumkin.",
 }

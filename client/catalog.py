@@ -12,7 +12,7 @@ from i18n import both, tr
 from utils import TRANSMISSION, cut, d, lbl, money, today
 
 from .dates import busy_ranges, can_start
-from .keyboards import BTN_CATALOG, CarViewCB
+from .keyboards import BLUE, BTN_CATALOG, GREEN, CarViewCB
 
 router = Router()
 
@@ -36,8 +36,8 @@ async def send_catalog(message: Message, lang: str):
     per_day = tr(lang, "сут", "kun")
     for car in cars:
         trans = f" · {lbl(TRANSMISSION, car['transmission'], lang)}" if car["transmission"] in TRANSMISSION else ""
-        kb.button(text=cut(f"{car['name']} — {money(car['price_per_day'], lang)}/{per_day}{trans}"),
-                  callback_data=CarViewCB(action="open", id=car["id"]))
+        kb.button(text=cut(f"🚗 {car['name']} — {money(car['price_per_day'], lang)}/{per_day}{trans}"),
+                  callback_data=CarViewCB(action="open", id=car["id"]), style=BLUE)
     kb.adjust(1)
     await message.answer(tr(lang, "<b>🚗 Наши машины</b>\nВыберите, чтобы посмотреть фото и свободные даты:",
                             "<b>🚗 Bizning mashinalar</b>\nRasm va bo'sh sanalarni ko'rish uchun tanlang:"),
@@ -86,7 +86,7 @@ async def open_car(call: CallbackQuery, callback_data: CarViewCB, lang: str):
 
     kb = InlineKeyboardBuilder()
     if free:
-        kb.button(text=tr(lang, "📅 Забронировать", "📅 Bron qilish"), callback_data=CarViewCB(action="book", id=car["id"]))
+        kb.button(text=tr(lang, "📅 Забронировать", "📅 Bron qilish"), callback_data=CarViewCB(action="book", id=car["id"]), style=GREEN)
     kb.button(text=tr(lang, "⬅️ Все машины", "⬅️ Barcha mashinalar"), callback_data=CarViewCB(action="list"))
     kb.adjust(1)
 

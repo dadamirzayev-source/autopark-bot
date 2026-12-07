@@ -15,7 +15,7 @@ from i18n import both, lang_of, tr
 from utils import BOOKING_STATUS, d, days_word, lbl, money, rent_days
 
 from .dates import busy_ranges
-from .keyboards import BTN_MY, MyCB
+from .keyboards import BLUE, BTN_EXTEND, BTN_MY, RED, MyCB
 
 router = Router()
 
@@ -69,10 +69,10 @@ async def my_bookings(message: Message, state: FSMContext, lang: str):
         kb = InlineKeyboardBuilder()
         if b["status"] == "pending":
             kb.button(text=tr(lang, "🚫 Отменить заявку", "🚫 Arizani bekor qilish"),
-                      callback_data=MyCB(action="cancel", id=b["id"]))
+                      callback_data=MyCB(action="cancel", id=b["id"]), style=RED)
         if b["status"] == "active":
             kb.button(text=tr(lang, "➕ Продлить аренду", "➕ Ijarani uzaytirish"),
-                      callback_data=MyCB(action="ext", id=b["id"]))
+                      callback_data=MyCB(action="ext", id=b["id"]), style=BLUE)
         await message.answer(client_card(b, lang),
                              reply_markup=kb.as_markup() if b["status"] in ("pending", "active") else None)
 
@@ -84,6 +84,27 @@ async def my_bookings(message: Message, state: FSMContext, lang: str):
         await message.answer("\n".join(lines))
     elif not current:
         await message.answer(tr(lang, "Активных броней нет.", "Faol bronlar yo'q."))
+
+
+@router.message(F.text.in_(both(BTN_EXTEND)))
+async def extend_menu(message: Message, state: FSMContext, lang: str):
+    """Кнопка «🔄 Продлить аренду» в главном меню."""
+    await state.clear()
+    client = await fetchone("SELECT id FROM clients WHERE tg_id = ?", (message.from_user.id,))
+    rows = await find_bookings("b.client_id = ? AND b.status = 'active'", (client["id"],)) if client else []
+    if not rows:
+        return await message.answer(tr(lang, "Сейчас у вас нет машины в аренде — продлевать нечего.\n"
+                                             "Забронировать машину: «🚗 Выбрать машину».",
+                                       "Hozir sizda ijaradagi mashina yo'q — uzaytiradigan narsa yo'q.\n"
+                                       "Mashina bron qilish: «🚗 Mashina tanlash»."))
+    for b in rows:
+        kb = InlineKeyboardBuilder()
+        for days in (1, 2, 3, 5, 7):
+            kb.button(text=f"+{days} {tr(lang, 'дн.', 'kun')}", callback_data=MyCB(action="extdays", id=b["id"], days=days),
+                      style=BLUE)
+        kb.adjust(5)
+        await message.answer(client_card(b, lang) + "\n\n" + tr(lang, "На сколько дней продлить?", "Necha kunga uzaytiramiz?"),
+                             reply_markup=kb.as_markup())
 
 
 @router.callback_query(MyCB.filter(F.action == "cancel"))

@@ -2,20 +2,24 @@
 
 WELCOME = {
     "ru": (
+        "🚗 <b>{brand}</b>\n\n"
         "Здравствуйте, {name}! 👋\n\n"
         "Это бот проката автомобилей. Здесь можно:\n"
         "🚗 выбрать машину и забронировать её на нужные даты\n"
         "📋 посмотреть свои брони и продлить аренду\n"
         "💬 написать владельцу\n\n"
-        "Оплата при получении машины: наличными или переводом на карту."
+        "Оплата при получении машины: наличными или переводом на карту.\n\n"
+        "{brand} — лёгкой и удобной дороги! 🛣"
     ),
     "uz": (
+        "🚗 <b>{brand}</b>\n\n"
         "Assalomu alaykum, {name}! 👋\n\n"
         "Bu avtomobil ijarasi boti. Bu yerda siz:\n"
         "🚗 mashina tanlab, kerakli sanalarga bron qilishingiz\n"
         "📋 bronlaringizni ko'rib, ijarani uzaytirishingiz\n"
         "💬 egasiga yozishingiz mumkin\n\n"
-        "To'lov mashinani olganda: naqd yoki kartaga o'tkazma orqali."
+        "To'lov mashinani olganda: naqd yoki kartaga o'tkazma orqali.\n\n"
+        "{brand} — yo'lingiz oson va qulay bo'lsin! 🛣"
     ),
 }
 

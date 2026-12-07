@@ -100,13 +100,13 @@ def booking_kb(b: dict, lang: str = "ru"):
     debt = b["total_price"] - b["paid"]
 
     if s == "pending":
-        kb.button(text=tr(lang, "✅ Принять", "✅ Qabul qilish"), callback_data=BookingCB(action="accept", id=i))
-        kb.button(text=tr(lang, "❌ Отклонить", "❌ Rad etish"), callback_data=BookingCB(action="reject", id=i))
+        kb.button(text=tr(lang, "✅ Принять", "✅ Qabul qilish"), callback_data=BookingCB(action="accept", id=i), style="success")
+        kb.button(text=tr(lang, "❌ Отклонить", "❌ Rad etish"), callback_data=BookingCB(action="reject", id=i), style="danger")
     if s == "confirmed":
-        kb.button(text=tr(lang, "🔑 Выдать машину", "🔑 Mashinani berish"), callback_data=BookingCB(action="issue", id=i))
+        kb.button(text=tr(lang, "🔑 Выдать машину", "🔑 Mashinani berish"), callback_data=BookingCB(action="issue", id=i), style="primary")
     if s == "active":
         kb.button(text=tr(lang, "🏁 Машина возвращена", "🏁 Mashina qaytarildi"),
-                  callback_data=BookingCB(action="return", id=i))
+                  callback_data=BookingCB(action="return", id=i), style="primary")
     if s in ("confirmed", "active", "completed") and debt > 0:
         kb.button(text=tr(lang, "💵 Записать оплату", "💵 To'lovni yozish"),
                   callback_data=PayCB(action="start", id=i, kind="rent"))
@@ -118,7 +118,7 @@ def booking_kb(b: dict, lang: str = "ru"):
     kb.button(text=tr(lang, "📄 Документы клиента", "📄 Mijoz hujjatlari"), callback_data=BookingCB(action="docs", id=i))
     kb.button(text=tr(lang, "💬 Написать клиенту", "💬 Mijozga yozish"), callback_data=ClientCB(action="write", id=b["client_id"]))
     if s == "confirmed":
-        kb.button(text=tr(lang, "🚫 Отменить бронь", "🚫 Bronni bekor qilish"), callback_data=BookingCB(action="cancel", id=i))
+        kb.button(text=tr(lang, "🚫 Отменить бронь", "🚫 Bronni bekor qilish"), callback_data=BookingCB(action="cancel", id=i), style="danger")
 
     if s == "pending":
         kb.adjust(2, 1)

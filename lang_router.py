@@ -12,7 +12,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from config import ADMIN_IDS
+from config import ADMIN_IDS, BRAND_NAME
 from i18n import BTN_LANG, LANG_DONE, LANG_PROMPT, both, set_lang
 
 router = Router(name="lang")
@@ -24,8 +24,8 @@ class LangCB(CallbackData, prefix="lang"):
 
 def lang_kb():
     kb = InlineKeyboardBuilder()
-    kb.button(text="🇺🇿 O'zbekcha", callback_data=LangCB(lang="uz"))
-    kb.button(text="🇷🇺 Русский", callback_data=LangCB(lang="ru"))
+    kb.button(text="🇺🇿 O'zbekcha", callback_data=LangCB(lang="uz"), style="primary")
+    kb.button(text="🇷🇺 Русский", callback_data=LangCB(lang="ru"), style="primary")
     kb.adjust(2)
     return kb.as_markup()
 
@@ -67,6 +67,6 @@ async def chosen(call: CallbackQuery, callback_data: LangCB, state: FSMContext):
         from client.texts import WELCOME
         from db import get_or_create_client
         await get_or_create_client(user.id, user.full_name)
-        await call.message.answer(WELCOME[lang].format(name=escape(user.first_name or "")),
+        await call.message.answer(WELCOME[lang].format(name=escape(user.first_name or ""), brand=escape(BRAND_NAME)),
                                   reply_markup=main_menu(lang))
     await call.answer()

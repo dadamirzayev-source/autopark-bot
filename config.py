@@ -25,6 +25,9 @@ OVERDUE_HOUR = int(os.getenv("OVERDUE_HOUR", "20"))
 DOCS_WARN_DAYS = int(os.getenv("DOCS_WARN_DAYS", "7"))
 
 # ---------- Клиентский бот ----------
+# Название, которое видят клиенты
+BRAND_NAME = os.getenv("BRAND_NAME", "RentCar Kosonsoy")
+
 # Телефон владельца — показывается клиентам
 OWNER_PHONE = os.getenv("OWNER_PHONE", "")
 # Максимальный срок одной аренды и на сколько дней вперёд можно бронировать

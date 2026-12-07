@@ -1,5 +1,7 @@
 from html import escape
 
+from config import BRAND_NAME
+
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
@@ -18,7 +20,7 @@ router = Router()
 async def start(message: Message, state: FSMContext, lang: str):
     await state.clear()
     await get_or_create_client(message.from_user.id, message.from_user.full_name)
-    await message.answer(WELCOME[lang].format(name=escape(message.from_user.first_name or "")),
+    await message.answer(WELCOME[lang].format(name=escape(message.from_user.first_name or ""), brand=escape(BRAND_NAME)),
                          reply_markup=main_menu(lang))
 
 

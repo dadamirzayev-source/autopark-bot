@@ -20,7 +20,7 @@ from i18n import both, tr
 from utils import d, days_word, money, now_str, rent_days, today
 
 from .dates import busy_ranges, build_calendar, can_start, is_busy, latest_end, overlaps
-from .keyboards import BTN_CANCEL_TEXT, CANCEL, MENU_TEXTS, CalCB, CarViewCB, FlowCB, contact_kb, main_menu
+from .keyboards import BTN_CANCEL_TEXT, CANCEL, GREEN, MENU_TEXTS, RED, CalCB, CarViewCB, FlowCB, contact_kb, main_menu
 
 router = Router()
 
@@ -128,7 +128,7 @@ async def pick_end(call: CallbackQuery, callback_data: CalCB, state: FSMContext,
     await state.set_state(Book.summary)
 
     kb = InlineKeyboardBuilder()
-    kb.button(text=tr(lang, "✅ Далее", "✅ Davom etish"), callback_data=FlowCB(action="next"))
+    kb.button(text=tr(lang, "✅ Далее", "✅ Davom etish"), callback_data=FlowCB(action="next"), style=GREEN)
     kb.button(text=tr(lang, "📅 Изменить даты", "📅 Sanalarni o'zgartirish"), callback_data=FlowCB(action="dates"))
     kb.adjust(1)
     deposit = ""
@@ -190,8 +190,8 @@ async def next_step(message: Message, tg_id: int, state: FSMContext, lang: str):
     data = await state.get_data()
     await state.set_state(Book.confirm)
     kb = InlineKeyboardBuilder()
-    kb.button(text=tr(lang, "✅ Отправить заявку", "✅ Arizani yuborish"), callback_data=FlowCB(action="confirm"))
-    kb.button(text=tr(lang, "✖️ Отмена", "✖️ Bekor qilish"), callback_data=CANCEL)
+    kb.button(text=tr(lang, "✅ Отправить заявку", "✅ Arizani yuborish"), callback_data=FlowCB(action="confirm"), style=GREEN)
+    kb.button(text=tr(lang, "✖️ Отмена", "✖️ Bekor qilish"), callback_data=CANCEL, style=RED)
     kb.adjust(1)
     deposit = (tr(lang, f" + залог {money(data['deposit'], lang)}", f" + garov {money(data['deposit'], lang)}")
                if data["deposit"] else "")

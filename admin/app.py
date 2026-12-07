@@ -28,8 +28,8 @@ async def send_login_request(bot: Bot, session_id: int, device: str, ip: str):
     for admin_id in ADMIN_IDS:
         lang = await lang_of(admin_id)
         kb = InlineKeyboardBuilder()
-        kb.button(text=tr(lang, "✅ Разрешить", "✅ Ruxsat berish"), callback_data=LoginCB(action="ok", id=session_id))
-        kb.button(text=tr(lang, "⛔ Запретить", "⛔ Taqiqlash"), callback_data=LoginCB(action="no", id=session_id))
+        kb.button(text=tr(lang, "✅ Разрешить", "✅ Ruxsat berish"), callback_data=LoginCB(action="ok", id=session_id), style="success")
+        kb.button(text=tr(lang, "⛔ Запретить", "⛔ Taqiqlash"), callback_data=LoginCB(action="no", id=session_id), style="danger")
         kb.adjust(2)
         text = tr(lang, f"📱 <b>Вход в приложение</b>\n\nУстройство: {escape(device)}\nIP: {escape(ip)}\n\n"
                         "Если это не вы — нажмите «Запретить».",
