@@ -1,4 +1,5 @@
 """Приложение Шавката: подтверждение входа с нового телефона и список устройств."""
+import logging
 from contextlib import suppress
 from html import escape
 
@@ -24,7 +25,9 @@ class LoginCB(CallbackData, prefix="lg"):
     id: int = 0
 
 
-async def send_login_request(bot: Bot, session_id: int, device: str, ip: str):
+async def send_login_request(bot: Bot, session_id: int, device: str, ip: str) -> int:
+    """Отправляет запрос на вход всем админам. Возвращает, скольким он дошёл."""
+    delivered = 0
     for admin_id in ADMIN_IDS:
         lang = await lang_of(admin_id)
         kb = InlineKeyboardBuilder()
@@ -35,8 +38,12 @@ async def send_login_request(bot: Bot, session_id: int, device: str, ip: str):
                         "Если это не вы — нажмите «Запретить».",
                   f"📱 <b>Ilovaga kirish</b>\n\nQurilma: {escape(device)}\nIP: {escape(ip)}\n\n"
                   "Agar bu siz bo'lmasangiz — «Taqiqlash» ni bosing.")
-        with suppress(Exception):
+        try:
             await bot.send_message(admin_id, text, reply_markup=kb.as_markup())
+            delivered += 1
+        except Exception as e:
+            logging.warning("Запрос на вход не доставлен админу %s: %s", admin_id, e)
+    return delivered
 
 
 async def send_pin_blocked(bot: Bot, device: str, ip: str):

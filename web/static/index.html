@@ -451,8 +451,9 @@ async function showLogin(state = "none") {
   const langBtn = `<button class="btn ghost" id="loginLang">🌐 ${T("O'zbekcha", "Русский")}</button>`;
   if (state === "pending") {
     el.innerHTML = `<div class="logo">${ICON.phone}</div><h1>${T("Подтвердите вход", "Kirishni tasdiqlang")}</h1>
-      <p>${T("Откройте Telegram — бот прислал запрос. Нажмите <b>«✅ Разрешить»</b>.",
-             "Telegramni oching — bot so'rov yubordi. <b>«✅ Ruxsat berish»</b> tugmasini bosing.")}</p>
+      <p>${T("Запрос отправлен владельцу в Telegram-бот. Откройте бота <b>в аккаунте владельца</b> и нажмите <b>«✅ Разрешить»</b>.",
+             "So'rov egasiga Telegram-botga yuborildi. Botni <b>egasining akkauntida</b> oching va <b>«✅ Ruxsat berish»</b> ni bosing.")}</p>
+      <p style="font-size:13px;opacity:.8">${T("Запрос действует 10 минут.", "So'rov 10 daqiqa amal qiladi.")}</p>
       <div class="loader"><div class="spin"></div></div>
       <button class="btn" id="cancelLogin">${T("Отмена", "Bekor qilish")}</button>`;
     $("#cancelLogin").onclick = async () => { await api("/api/logout", {method: "POST"}).catch(() => {}); showLogin(); };

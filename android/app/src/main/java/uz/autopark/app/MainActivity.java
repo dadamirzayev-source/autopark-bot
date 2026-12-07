@@ -58,6 +58,11 @@ public class MainActivity extends Activity {
         setContentView(web);
 
         String url = prefs.getString("url", "");
+        if (url.isEmpty()) {
+            // Адрес сервера встроен в приложение — вводить его не нужно
+            url = normalize(getString(R.string.server_url));
+            prefs.edit().putString("url", url).apply();
+        }
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(url.isEmpty() ? SETUP : url);
     }

@@ -203,7 +203,14 @@ class Panel:
             "INSERT INTO sessions (token, device, ip, status, created_at) VALUES (?, ?, ?, 'pending', ?)",
             (token, dev, _ip(req), _ts(_now())))
         from admin.app import send_login_request
-        await send_login_request(self.bot, sid, dev, _ip(req))
+        if not await send_login_request(self.bot, sid, dev, _ip(req)):
+            await execute("DELETE FROM sessions WHERE id = ?", (sid,))
+            lang = _lang(req)
+            return _json({"error": tr(lang,
+                "Не удалось отправить запрос в Telegram. Владелец (ADMIN_IDS) должен открыть бота и нажать /start. "
+                "Проверьте ADMIN_IDS в .env на сервере.",
+                "Telegramga so'rov yuborib bo'lmadi. Egasi (ADMIN_IDS) botni ochib /start bosishi kerak. "
+                "Serverdagi .env faylida ADMIN_IDS ni tekshiring.")}, 503)
         resp = _json({"state": "pending"})
         secure = req.headers.get("X-Forwarded-Proto") == "https" or req.secure
         resp.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True,

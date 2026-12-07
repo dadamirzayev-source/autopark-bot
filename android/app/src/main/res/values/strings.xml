@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">RentCar</string>
+    <!-- Адрес сервера, встроенный в приложение. Сменить: здесь или в «Настройках» приложения -->
+    <string name="server_url">https://autopark.188-227-106-113.sslip.io</string>
 </resources>
