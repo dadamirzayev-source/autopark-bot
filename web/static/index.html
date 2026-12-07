@@ -226,6 +226,8 @@ textarea.in{min-height:80px;resize:vertical}
 .keypad button:active{background:rgba(255,255,255,.3)}
 .keypad button.blank{background:none;cursor:default}
 .keypad button svg.ic{width:30px;height:30px}
+.in.bad{border-color:#ef4444!important;box-shadow:0 0 0 3px rgba(239,68,68,.15)}
+.ferr{color:#dc2626;font-size:14px;font-weight:600;margin:-4px 0 12px}
 .keypad button.bio{background:rgba(251,191,36,.22);color:#fbbf24}
 .link-btn{background:none;border:0;color:#dbe6ff;text-decoration:underline;font-size:15px;padding:8px;cursor:pointer}
 .found{border-radius:14px;padding:10px 12px;margin:-6px 0 14px;font-size:14px;background:var(--blue-bg);color:#1e3a8a}
@@ -931,9 +933,10 @@ function priceForm(parentBody, b) {
   };
 }
 
-function actForm(parentBody, b, kind) {
+function actForm(parentBody, b, kind, after = false) {
   const issue = kind === "issue";
   const body = openSheet(issue ? T("Выдача машины", "Mashinani berish") : T("Приём машины", "Mashinani qabul qilish"), `
+    ${after ? `<div class="found">✅ ${T("Машина выдана — статус «В аренде». Можно добавить акт: пробег, топливо, фото.", "Mashina berildi — holati «Ijarada». Dalolatnoma qo'shish mumkin: probeg, yoqilg'i, rasmlar.")}</div>` : ""}
     <div class="card"><div class="t"><b>${esc(b.car_name)}</b> · ${esc(b.plate)}</div><div class="muted">${esc(b.client_name)} · ${T("бронь", "bron")} #${b.id}</div>
     ${b.debt > 0 ? `<div class="red" style="margin-top:6px">${T("Не оплачено", "To'lanmagan")}: ${money(b.debt)}</div>` : ""}</div>
     <label class="f"><span>${T("Пробег, км", "Probeg, km")}</span><input class="in" id="am" inputmode="numeric" placeholder="85400"></label>
@@ -942,8 +945,8 @@ function actForm(parentBody, b, kind) {
       <input type="file" id="ap" accept="image/*" multiple class="in"></label>
     <div class="gallery" id="apv"></div>
     <label class="f" style="margin-top:12px"><span>${T("Заметка", "Izoh")}</span><textarea class="in" id="an" placeholder="${issue ? T("Царапина на заднем бампере…", "Orqa bamperda tirnalgan…") : T("Состояние, повреждения…", "Holati, shikastlar…")}"></textarea></label>
-    <button class="btn dark" id="asave">${issue ? "🔑 " + T("Сохранить акт и выдать", "Dalolatnomani saqlash va berish") : "🏁 " + T("Сохранить акт и принять", "Dalolatnomani saqlash va qabul qilish")}</button>
-    <button class="btn" id="askip">${issue ? T("Выдать без акта", "Dalolatnomasiz berish") : T("Принять без акта", "Dalolatnomasiz qabul qilish")}</button>`);
+    <button class="btn dark" id="asave">${after ? "💾 " + T("Сохранить акт", "Dalolatnomani saqlash") : issue ? "🔑 " + T("Сохранить акт и выдать", "Dalolatnomani saqlash va berish") : "🏁 " + T("Сохранить акт и принять", "Dalolatnomani saqlash va qabul qilish")}</button>
+    <button class="btn" id="askip">${after ? T("Без акта — готово", "Dalolatnomasiz — tayyor") : issue ? T("Выдать без акта", "Dalolatnomasiz berish") : T("Принять без акта", "Dalolatnomasiz qabul qilish")}</button>`);
   let fuel = "";
   segPick($("#af", body), "f", v => fuel = v);
   $("#ap", body).onchange = e => {
@@ -952,7 +955,7 @@ function actForm(parentBody, b, kind) {
   $("#asave", body).onclick = async e => {
     const fd = new FormData();
     fd.append("kind", kind); fd.append("mileage", $("#am", body).value.replace(/\D/g, ""));
-    fd.append("fuel", fuel); fd.append("note", $("#an", body).value); fd.append("apply", "1");
+    fd.append("fuel", fuel); fd.append("note", $("#an", body).value); fd.append("apply", after ? "0" : "1");
     [...$("#ap", body).files].slice(0, 12).forEach((f, i) => fd.append("photo" + i, f, f.name || "photo.jpg"));
     e.target.disabled = true; e.target.textContent = T("Загрузка…", "Yuklanmoqda…");
     try {
@@ -961,6 +964,7 @@ function actForm(parentBody, b, kind) {
     } catch (err) { fail(err); e.target.disabled = false; e.target.textContent = T("Повторить", "Qaytadan"); }
   };
   $("#askip", body).onclick = async () => {
+    if (after) return closeSheet();
     try {
       const r = await api(`/api/bookings/${b.id}/action`, {method: "POST", json: {action: kind}});
       toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
@@ -980,6 +984,9 @@ function messageForm(clientId, name) {
   };
 }
 
+function addDays(iso, n) {
+  const x = new Date(iso + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10);
+}
 function addMonths(iso, n) {
   const [y, m, dd] = iso.split("-").map(Number);
   const last = new Date(y, m - 1 + n + 1, 0).getDate();
@@ -1000,7 +1007,7 @@ function newBookingForm(preCarId) {
     <label class="f"><span>${T("Телефон", "Telefon")}</span><input class="in" id="np" inputmode="tel" value="+998 "></label>
     <div id="nfound"></div>
     <div class="btns2"><label class="f"><span>${T("Получение", "Olish")}</span><input class="in" type="date" id="ns" value="${t}" min="${t}"></label>
-    <label class="f" id="neWrap"><span>${T("Возврат", "Qaytarish")}</span><input class="in" type="date" id="ne" min="${t}"></label>
+    <label class="f" id="neWrap"><span>${T("Возврат", "Qaytarish")}</span><input class="in" type="date" id="ne" min="${t}" value="${addDays(t, 1)}"></label>
     <label class="f hidden" id="nmWrap"><span>${T("Месяцев", "Oylar")}</span><select class="in" id="nmo">${[1,2,3,4,5,6,9,12].map(m => `<option value="${m}">${m}</option>`).join("")}</select></label></div>
     <div class="muted hidden" id="nEnd" style="margin:-6px 0 12px"></div>
     <label class="f"><span>${T("Сумма за весь срок", "Butun muddat uchun summa")}, $</span><input class="in" id="nt" inputmode="numeric"></label>
@@ -1008,9 +1015,13 @@ function newBookingForm(preCarId) {
     <label class="f"><span>${T("Комментарий", "Izoh")}</span><input class="in" id="nm"></label>
     <label class="f" id="nowWrap"><span>${T("Клиент в офисе — выдать машину сейчас?", "Mijoz ofisda — mashinani hozir berasizmi?")}</span><div class="seg" id="nnow">
       <button data-v="1" class="on">🔑 ${T("Да, выдать сейчас", "Ha, hozir berish")}</button><button data-v="0">${T("Только бронь", "Faqat bron")}</button></div></label>
-    <button class="btn primary" id="nsave">${T("Создать бронь", "Bron yaratish")}</button>`);
+    <div class="ferr hidden" id="nerr"></div>
+    <button class="btn primary" id="nsave"></button>`);
   let issueNow = true;
-  segPick($("#nnow", body), "v", v => issueNow = v === "1");
+  const saveText = () => $("#nsave", body).textContent = issueNow && $("#ns", body).value === t
+    ? "🔑 " + T("Оформить и выдать машину", "Rasmiylashtirish va mashinani berish") : T("Создать бронь", "Bron yaratish");
+  segPick($("#nnow", body), "v", v => { issueNow = v === "1"; saveText(); });
+  saveText();
   let findT;
   $("#np", body).oninput = () => {
     clearTimeout(findT);
@@ -1055,8 +1066,33 @@ function newBookingForm(preCarId) {
   $("#nc", body).onchange = pickDefaultRate;
   ["#ns", "#ne", "#nmo"].forEach(sel => $(sel, body).onchange = calc);
   pickDefaultRate();
-  $("#ns", body).addEventListener("change", syncNow);
+  $("#ns", body).addEventListener("change", () => {
+    syncNow(); saveText();
+    const s0 = $("#ns", body).value, ne = $("#ne", body);
+    ne.min = s0 || t;
+    if (s0 && (!ne.value || ne.value <= s0)) { ne.value = addDays(s0, 1); calc(); }
+  });
+  body.addEventListener("input", e => { if (e.target.classList.contains("bad")) { e.target.classList.remove("bad"); $("#nerr", body).classList.add("hidden"); } });
+  const bad = (sel, msg) => {
+    const el = $(sel, body); el.classList.add("bad");
+    const er = $("#nerr", body); er.textContent = "⚠️ " + msg; er.classList.remove("hidden");
+    el.scrollIntoView({block: "center", behavior: "smooth"}); toast(msg, true);
+    return false;
+  };
+  const check = () => {
+    body.querySelectorAll(".in.bad").forEach(x => x.classList.remove("bad"));
+    if (!$("#nn", body).value.trim()) return bad("#nn", T("Укажите имя клиента", "Mijoz ismini kiriting"));
+    if ($("#np", body).value.replace(/\D/g, "").length < 9) return bad("#np", T("Укажите телефон клиента", "Mijoz telefonini kiriting"));
+    if (!$("#ns", body).value) return bad("#ns", T("Укажите дату получения", "Olish sanasini kiriting"));
+    if (rate !== "month") {
+      const e = $("#ne", body).value;
+      if (!e) return bad("#ne", T("Укажите дату возврата", "Qaytarish sanasini kiriting"));
+      if (e <= $("#ns", body).value) return bad("#ne", T("Дата возврата должна быть позже даты получения", "Qaytarish sanasi olish sanasidan keyin bo'lishi kerak"));
+    }
+    return true;
+  };
   $("#nsave", body).onclick = async e => {
+    if (!check()) return;
     e.target.disabled = true;
     try {
       const r = await api("/api/bookings", {method: "POST", json: {
@@ -1065,9 +1101,15 @@ function newBookingForm(preCarId) {
         start: $("#ns", body).value, end: rate === "month" ? "" : $("#ne", body).value,
         total: $("#nt", body).value.replace(/\D/g, ""),
         deposit: $("#nd", body).value.replace(/\D/g, ""), comment: $("#nm", body).value}});
-      toast(r.message);
       const now = issueNow && $("#ns", body).value === t;
-      closeSheet().then(() => openBooking(r.booking.id, now ? (bb, b) => actForm(bb, b, "issue") : null));
+      let msg = r.message, issued = false;
+      if (now) {
+        try { const x = await api(`/api/bookings/${r.booking.id}/action`, {method: "POST", json: {action: "issue"}}); msg = x.message; issued = true; }
+        catch (err) { msg = r.message + ". " + err.message; }
+      }
+      toast(msg, now && !issued);
+      try { META = await api("/api/meta"); } catch (err) {}
+      closeSheet().then(() => openBooking(r.booking.id, issued ? (bb, b) => actForm(bb, b, "issue", true) : null));
     } catch (err) { fail(err); e.target.disabled = false; }
   };
 }
