@@ -226,10 +226,23 @@ def car_row(c: dict, lang: str) -> dict:
     }
 
 
-async def cars(lang: str = "ru") -> dict:
+async def cars(lang: str = "ru", status: str = "") -> dict:
+    where = "WHERE status = ?" if status in CAR_STATUS else ""
     rows = await fetchall(
-        "SELECT * FROM cars ORDER BY CASE status WHEN 'free' THEN 0 WHEN 'rented' THEN 1 ELSE 2 END, name")
-    return {"items": [car_row(c, lang) for c in rows]}
+        f"SELECT * FROM cars {where} ORDER BY CASE status WHEN 'free' THEN 0 WHEN 'rented' THEN 1 ELSE 2 END, name",
+        (status,) if where else ())
+    # у машин в аренде — у кого и до какого числа
+    active = {b["car_id"]: b for b in await find_bookings("b.status = 'active'")}
+    items = []
+    for c in rows:
+        item = car_row(c, lang)
+        b = active.get(c["id"])
+        if b:
+            item["rent"] = {"booking_id": b["id"], "client": b["full_name"], "end_date": b["end_date"],
+                            "overdue": b["end_date"] < today().isoformat()}
+        items.append(item)
+    counts = {r["status"]: r["n"] for r in await fetchall("SELECT status, COUNT(*) AS n FROM cars GROUP BY status")}
+    return {"items": items, "counts": {k: counts.get(k, 0) for k in CAR_STATUS}}
 
 
 async def car(car_id: int, lang: str = "ru") -> dict:

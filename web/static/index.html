@@ -58,7 +58,8 @@ nav.tabs .badge{position:absolute;top:6px;right:calc(50% - 22px);background:var(
 .hero-top p{margin:4px 0 0;opacity:.9;font-size:14px}
 .hero-top .bar{width:44px;height:4px;border-radius:2px;background:var(--accent);margin-top:12px}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px;margin-top:-30px;position:relative;z-index:3}
-.tile{border-radius:18px;padding:14px 6px 12px;text-align:center;box-shadow:0 2px 8px rgba(15,40,90,.06)}
+.tile{cursor:pointer;border-radius:18px;padding:14px 6px 12px;text-align:center;box-shadow:0 2px 8px rgba(15,40,90,.06)}
+.tile:active{transform:scale(.97)}
 .tile svg.ic{width:30px;height:30px}
 .tile b{display:block;font-size:30px;line-height:1.15;margin-top:4px;font-weight:800}
 .tile span{font-size:13px;color:#1e293b}
@@ -517,7 +518,11 @@ function applyChrome() {
   $("#title").textContent = t[currentTab];
   $("#refresh").title = T("Обновить", "Yangilash");
 }
-$("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); };
+$("#tabs").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.tab === "cars" && currentTab !== "cars") carFilter = "";
+  showTab(b.dataset.tab);
+};
 $("#refresh").onclick = () => showTab(currentTab);
 $("#settingsBtn").onclick = () => openSettings();
 $("#langBtn").onclick = async () => {
@@ -562,9 +567,9 @@ RENDER.today = async () => {
     <div class="hero"><div class="hero-top">${HERO_ART}
       <div class="txt"><h2>${T("Мой автопарк", "Mening avtoparkim")}</h2><p>${T("Обзор автомобилей и выдач", "Mashinalar va berishlar sharhi")}</p><div class="bar"></div></div></div>
       <div class="tiles">
-        <div class="tile g">${ICON.car}<b>${x.fleet.free}</b><span>${T("Свободны", "Bo'sh")}</span></div>
-        <div class="tile b">${ICON.key}<b>${x.fleet.rented}</b><span>${T("В аренде", "Ijarada")}</span></div>
-        <div class="tile o">${ICON.wrench}<b>${x.fleet.repair}</b><span>${T("Ремонт", "Ta'mirda")}</span></div>
+        <div class="tile g" data-fleet="free">${ICON.car}<b>${x.fleet.free}</b><span>${T("Свободны", "Bo'sh")}</span></div>
+        <div class="tile b" data-fleet="rented">${ICON.key}<b>${x.fleet.rented}</b><span>${T("В аренде", "Ijarada")}</span></div>
+        <div class="tile o" data-fleet="repair">${ICON.wrench}<b>${x.fleet.repair}</b><span>${T("Ремонт", "Ta'mirda")}</span></div>
       </div></div>
     ${x.pending ? `<div class="sect"><div class="sect-head" data-go="new"><div class="sq o">${ICON.bell}</div>
       <div class="ttl"><b>${T("Новые заявки", "Yangi arizalar")}</b><span>${T("Ждут вашего ответа", "Javobingizni kutmoqda")}</span></div>
@@ -588,6 +593,7 @@ RENDER.today = async () => {
       `<div class="item" data-car="${w.car_id}"><div class="main"><div class="t">${esc(w.car)}</div><div class="s" style="white-space:normal">${esc(w.text)}</div></div><span class="chev">${ICON.chev}</span></div>`).join("")}</div></div>` : ""}
     <button class="btn" id="openSettings" style="margin-top:6px">${ICON.gear}${T("Настройки: PIN, отпечаток, язык", "Sozlamalar: PIN, barmoq izi, til")}</button>`;
   $("#main").querySelectorAll("[data-go]").forEach(h => h.onclick = () => { bookingView = h.dataset.go; showTab("bookings"); });
+  $("#main").querySelectorAll("[data-fleet]").forEach(t => t.onclick = () => { carFilter = t.dataset.fleet; showTab("cars"); });
   $("#openSettings").onclick = () => openSettings();
 };
 
@@ -609,14 +615,28 @@ RENDER.bookings = async () => {
 };
 
 /* ---------- Машины ---------- */
+let carFilter = "";
 RENDER.cars = async () => {
-  const x = await api("/api/cars");
-  $("#main").innerHTML = x.items.length ? `<div class="list">${x.items.map(c => `
+  const x = await api("/api/cars?status=" + carFilter);
+  const total = x.counts.free + x.counts.rented + x.counts.repair;
+  const chips = [["", T("Все", "Hammasi"), total], ["free", T("Свободны", "Bo'sh"), x.counts.free],
+                 ["rented", T("В аренде", "Ijarada"), x.counts.rented], ["repair", T("Ремонт", "Ta'mirda"), x.counts.repair]];
+  const empty = {"": T("Машин пока нет. Добавьте первую.", "Hozircha mashina yo'q. Birinchisini qo'shing."),
+    free: T("Свободных машин нет", "Bo'sh mashina yo'q"), rented: T("Сейчас нет машин в аренде", "Hozir ijarada mashina yo'q"),
+    repair: T("В ремонте машин нет 👌", "Ta'mirda mashina yo'q 👌")}[carFilter];
+  const sub = c => c.rent
+    ? `<span class="${c.rent.overdue ? "red" : ""}">${esc(c.rent.client)} · ${T("до", "")} ${dm(c.rent.end_date)}${T("", " gacha")}</span>`
+    : `${esc(c.plate)} · ${carPriceShort(c)}${c.warnings.length ? " · ⚠️" : ""}`;
+  $("#main").innerHTML = `<div class="card-chips"><div class="chips">${chips.map(([k, t, n]) =>
+      `<button class="chip ${k === carFilter ? "on" : ""}" data-f="${k}">${t} · ${n}</button>`).join("")}</div></div>` +
+    (x.items.length ? `<div class="list">${x.items.map(c => `
     <div class="item" data-car="${c.id}">
       ${c.photo ? `<img class="thumb" src="${fileUrl(c.photo)}&v=${Date.now() % 1e6}" alt="">` : `<div class="thumb">${ICON.car}</div>`}
-      <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.plate)} · ${carPriceShort(c)}${c.warnings.length ? " · ⚠️" : ""}</div></div>
-      <div class="r">${carStatusTag(c)}</div></div>`).join("")}</div>`
-    : `<div class="empty">${T("Машин пока нет. Добавьте первую.", "Hozircha mashina yo'q. Birinchisini qo'shing.")}</div>`;
+      <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${sub(c)}</div></div>
+      <div class="r">${c.rent && c.rent.overdue ? `<span class="tag t-red">⏰ ${T("Просрочка", "Kechikkan")}</span>` : carStatusTag(c)}</div></div>`).join("")}</div>`
+    : `<div class="empty">${empty}</div>`);
+  $("#main .chips").onclick = e => { const ch = e.target.closest(".chip"); if (ch) { carFilter = ch.dataset.f; showTab("cars"); } };
+  const on = $("#main .chip.on"); if (on) on.scrollIntoView({inline: "center", block: "nearest"});
   fab(T("+ Машина", "+ Mashina"), () => carForm(null));
 };
 

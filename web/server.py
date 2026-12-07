@@ -329,7 +329,7 @@ class Panel:
         return _json({"message": tr(_lang(req), "Акт сохранён", "Dalolatnoma saqlandi"), "booking": await api.booking(bid, _lang(req))})
 
     async def cars(self, req):
-        return _json(await api.cars(_lang(req)))
+        return _json(await api.cars(_lang(req), req.query.get("status", "")))
 
     async def car(self, req):
         return _json(await api.car(int(req.match_info["id"]), _lang(req)))
