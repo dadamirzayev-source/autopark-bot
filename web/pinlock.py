@@ -74,6 +74,13 @@ async def set_pin(s: dict, pin: str) -> str:
     return bio_key
 
 
+async def new_bio_key(s: dict) -> str:
+    """Новый ключ для входа по отпечатку (старый перестаёт работать)."""
+    bio_key = secrets.token_urlsafe(32)
+    await execute("UPDATE sessions SET bio_hash = ? WHERE id = ?", (_sha(bio_key), s["id"]))
+    return bio_key
+
+
 async def check_pin(s: dict, pin: str) -> tuple[bool, int]:
     """(верно?, сколько попыток осталось). При исчерпании попыток сессия удаляется."""
     if not s.get("pin_hash") or not valid_pin(pin):

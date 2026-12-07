@@ -103,7 +103,12 @@ public class MainActivity extends Activity {
         public boolean bioAvailable() {
             if (Build.VERSION.SDK_INT < 29) return false;
             BiometricManager bm = getSystemService(BiometricManager.class);
-            return bm != null && bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+            if (bm == null) return false;
+            if (Build.VERSION.SDK_INT >= 30) {
+                // Отпечаток или лицо (на Samsung лицо считается «слабой» биометрией)
+                return bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS;
+            }
+            return bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
         }
 
         @JavascriptInterface
@@ -161,11 +166,14 @@ public class MainActivity extends Activity {
         BioResult result = ok -> { if (!fired[0]) { fired[0] = true; cb.done(ok); } };
         if (Build.VERSION.SDK_INT < 28) { result.done(false); return; }
         try {
-            BiometricPrompt prompt = new BiometricPrompt.Builder(this)
+            BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
                     .setTitle(title == null || title.isEmpty() ? "RentCar" : title)
                     .setNegativeButton(cancel == null || cancel.isEmpty() ? "Cancel" : cancel, getMainExecutor(),
-                            (dialog, which) -> result.done(false))
-                    .build();
+                            (dialog, which) -> result.done(false));
+            if (Build.VERSION.SDK_INT >= 30) {
+                builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK);
+            }
+            BiometricPrompt prompt = builder.build();
             prompt.authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                 @Override
                 public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { result.done(true); }

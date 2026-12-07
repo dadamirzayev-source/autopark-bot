@@ -184,6 +184,10 @@ class Panel:
         return _json({"error": tr(lang, "Вход по отпечатку не сработал — введите PIN", "Barmoq izi ishlamadi — PIN kiriting"),
                       "bio_reset": True}, 400)
 
+    async def bio_key(self, req):
+        """Включение отпечатка в настройках: приложение разблокировано, выдаём новый ключ."""
+        return _json({"bio_key": await pinlock.new_bio_key(req["session"])})
+
     async def lock(self, req):
         await pinlock.lock(req["session"])
         return _json({"ok": True})
@@ -360,6 +364,7 @@ class Panel:
         r.add_post("/api/pin/unlock", self.pin_unlock)
         r.add_post("/api/pin/bio", self.pin_bio)
         r.add_post("/api/lock", self.lock)
+        r.add_post("/api/pin/bio_key", self.bio_key)
         r.add_get("/api/meta", self.meta)
         r.add_get("/api/dashboard", self.dashboard)
         r.add_get("/api/bookings", self.bookings)

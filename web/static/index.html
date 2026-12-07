@@ -96,7 +96,8 @@ nav.tabs .badge{position:absolute;top:6px;right:calc(50% - 22px);background:var(
 .mrow + .mrow{border-top:1px solid var(--line)}
 .mrow .mi{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none}
 .mrow .mi svg.ic{width:20px;height:20px}
-.mrow span{flex:1}
+.mrow span{flex:1;min-width:0}
+.mrow small{display:block;font-size:13px;line-height:1.35;margin-top:2px}
 .mrow b{white-space:nowrap}
 .mi.g{background:var(--green-bg);color:var(--green)} .mi.b{background:var(--blue-bg);color:var(--blue)}
 .mi.r{background:var(--red-bg);color:var(--red)} .mi.v{background:var(--violet-bg);color:var(--violet)}
@@ -242,6 +243,7 @@ table.t th{color:var(--muted);font-weight:700;font-size:12px}
       <h1 id="title"></h1>
       <button class="round-btn" id="langBtn" title="Til / Язык"></button>
       <button class="round-btn" id="refresh"></button>
+      <button class="round-btn" id="settingsBtn"></button>
     </div>
     <div class="top-date" id="topDate"></div>
     <svg class="wave" viewBox="0 0 400 40" preserveAspectRatio="none"><path d="M0 22 C90 40 170 2 260 14 S360 30 400 18 V40 H0Z" fill="#eef3fb"/></svg>
@@ -302,6 +304,8 @@ const P = {
   camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
   finger: '<path d="M6.5 18.5c1-2 1.5-4.2 1.5-6.5a4 4 0 0 1 8 0c0 1.2-.1 2.3-.3 3.4M12 12c0 3.4-.8 6.4-2.3 9M15.4 18.8c-.4 1-.8 1.8-1.3 2.6M4.6 14.8c.3-.9.4-1.8.4-2.8a7 7 0 0 1 11.7-5.2M19 12a7 7 0 0 1 0 .7c-.1 2.3-.5 4.4-1.2 6.4"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
   ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
 };
 const ICON = new Proxy({}, {get: (_, k) => `<svg class="ic" viewBox="0 0 24 24">${P[k] || ""}</svg>`});
@@ -474,6 +478,7 @@ async function showLogin(state = "none") {
 }
 
 async function start() {
+  try { const s0 = await api("/api/session"); SERVER_BIO = !!s0.bio; } catch (e) {}
   $("#login").classList.add("hidden");
   $("#app").classList.remove("hidden");
   applyChrome();
@@ -492,13 +497,14 @@ function applyChrome() {
     if (!b.querySelector("svg")) b.insertAdjacentHTML("afterbegin", ICON[b.dataset.i]);
     $(".l", b).textContent = t[b.dataset.tab];
   });
-  $("#langBtn").innerHTML = ICON.globe; $("#refresh").innerHTML = ICON.refresh;
+  $("#langBtn").innerHTML = ICON.globe; $("#refresh").innerHTML = ICON.refresh; $("#settingsBtn").innerHTML = ICON.gear;
   $("#topDate").innerHTML = ICON.calendar + `<span>${todayText()}</span>`;
   $("#title").textContent = t[currentTab];
   $("#refresh").title = T("Обновить", "Yangilash");
 }
 $("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); };
 $("#refresh").onclick = () => showTab(currentTab);
+$("#settingsBtn").onclick = () => openSettings();
 $("#langBtn").onclick = async () => {
   setLang(LANG === "uz" ? "ru" : "uz");
   applyChrome();
@@ -565,17 +571,9 @@ RENDER.today = async () => {
       <div class="ttl"><b>${T("Документы и ТО", "Hujjatlar va texxizmat")}</b><span>${T("Скоро истекают сроки", "Muddatlar tugayapti")}</span></div>
       <div class="cnt o">${x.docs.length}</div></div><div class="list-in">${x.docs.map(w =>
       `<div class="item" data-car="${w.car_id}"><div class="main"><div class="t">${esc(w.car)}</div><div class="s" style="white-space:normal">${esc(w.text)}</div></div><span class="chev">${ICON.chev}</span></div>`).join("")}</div></div>` : ""}
-    <button class="btn" id="changePin" style="margin-top:6px">${ICON.lock}${T("Сменить PIN-код", "PIN-kodni o'zgartirish")}</button>
-    <button class="btn" id="logout">${ICON.logout}${T("Выйти из приложения", "Ilovadan chiqish")}</button>`;
+    <button class="btn" id="openSettings" style="margin-top:6px">${ICON.gear}${T("Настройки: PIN, отпечаток, язык", "Sozlamalar: PIN, barmoq izi, til")}</button>`;
   $("#main").querySelectorAll("[data-go]").forEach(h => h.onclick = () => { bookingView = h.dataset.go; showTab("bookings"); });
-  $("#logout").onclick = async () => {
-    if (await confirmBox(T("Выйти из приложения? Для входа снова понадобится подтверждение в Telegram.",
-                           "Ilovadan chiqasizmi? Qayta kirish uchun Telegramda yana tasdiqlash kerak bo'ladi."),
-                         T("Выйти", "Chiqish"), true)) {
-      await api("/api/logout", {method: "POST"}).catch(() => {}); clearBio(); showLogin();
-    }
-  };
-  $("#changePin").onclick = () => showPin("change");
+  $("#openSettings").onclick = () => openSettings();
 };
 
 /* ---------- Брони ---------- */
@@ -1140,6 +1138,91 @@ function showPin(mode) {
   if (useBio) setTimeout(bio, 350);
 }
 
+
+/* ============ настройки ============ */
+const LOCK_OPTIONS = [[0, () => T("Сразу", "Darhol")], [60000, () => T("Через 1 мин", "1 daqiqadan keyin")],
+                      [300000, () => T("Через 5 мин", "5 daqiqadan keyin")]];
+function lockAfter() {
+  let v = 60000;
+  try { const x = localStorage.getItem("ap_lockafter"); if (x !== null) v = +x; } catch (e) {}
+  return LOCK_OPTIONS.some(([ms]) => ms === v) ? v : 60000;
+}
+function setRow(icon, cls, title, sub, control = "") {
+  return `<div class="mrow"><div class="mi ${cls}">${ICON[icon]}</div>
+    <span><b style="display:block">${title}</b>${sub ? `<small class="muted">${sub}</small>` : ""}</span>${control}</div>`;
+}
+function openSettings() {
+  const body = openSheet(T("Настройки", "Sozlamalar"), "");
+  const render = () => {
+    const inApp = !!window.Android;
+    const avail = bioAvail(), on = bioSaved() && SERVER_BIO;
+    let bioSub, bioCtl = "";
+    if (!inApp) bioSub = T("Работает только в приложении RentCar (APK), не в браузере.", "Faqat RentCar ilovasida (APK) ishlaydi, brauzerda emas.");
+    else if (!avail) bioSub = T("На телефоне не добавлен отпечаток или лицо. Добавьте в настройках телефона: Безопасность → Отпечаток пальца, затем вернитесь сюда.",
+                                "Telefonda barmoq izi yoki yuz qo'shilmagan. Telefon sozlamalarida qo'shing: Xavfsizlik → Barmoq izi, so'ng shu yerga qayting.");
+    else {
+      bioSub = on ? T("Включён: приложение открывается по отпечатку", "Yoqilgan: ilova barmoq izi bilan ochiladi")
+                  : T("Выключен: вход только по PIN", "O'chirilgan: faqat PIN bilan kirish");
+      bioCtl = `<button class="chip ${on ? "on" : ""}" id="bioToggle">${on ? T("Вкл", "Yoq") : T("Выкл", "O'ch")}</button>`;
+    }
+    const la = lockAfter();
+    body.innerHTML = `
+      <div class="sect"><div class="money-head"><div class="coins" style="background:var(--blue-bg);color:var(--blue)">${ICON.lock}</div><b>${T("Безопасность", "Xavfsizlik")}</b></div>
+        ${setRow("finger", "o", T("Вход по отпечатку / лицу", "Barmoq izi / yuz bilan kirish"), bioSub, bioCtl)}
+        ${setRow("clock", "b", T("Когда спрашивать PIN или отпечаток", "PIN yoki barmoq izini qachon so'rash"),
+          T("Если приложение было свёрнуто. При простое 5 минут — всегда.", "Ilova yopilgan bo'lsa. 5 daqiqa ishlatilmasa — har doim."))}
+        <div class="seg" id="lockSeg" style="padding:0 16px 14px">${LOCK_OPTIONS.map(([ms, t]) =>
+          `<button data-ms="${ms}" class="${ms === la ? "on" : ""}">${t()}</button>`).join("")}</div>
+        <div style="padding:0 16px 14px"><button class="btn" id="setPin" style="margin:0">${ICON.lock}${T("Сменить PIN-код", "PIN-kodni o'zgartirish")}</button></div>
+      </div>
+      <div class="sect"><div class="money-head"><div class="coins" style="background:var(--violet-bg);color:var(--violet)">${ICON.globe}</div><b>${T("Язык", "Til")}</b></div>
+        <div class="seg" id="langSeg" style="padding:14px 16px">
+          <button data-l="uz" class="${LANG === "uz" ? "on" : ""}">🇺🇿 O'zbekcha</button>
+          <button data-l="ru" class="${LANG === "ru" ? "on" : ""}">🇷🇺 Русский</button></div>
+      </div>
+      ${inApp ? `<button class="btn" id="setUrl">${ICON.server}${T("Сменить адрес сервера", "Server manzilini o'zgartirish")}</button>` : ""}
+      <button class="btn red" id="setLogout">${ICON.logout}${T("Выйти из приложения", "Ilovadan chiqish")}</button>
+      <p class="muted" style="text-align:center;font-size:13px">RentCar · ${T("PIN проверяет сервер, 5 ошибок — устройство отключается", "PIN serverda tekshiriladi, 5 xato — qurilma o'chiriladi")}</p>`;
+
+    const bt = $("#bioToggle", body);
+    if (bt) bt.onclick = async () => {
+      if (on) { clearBio(); toast(T("Вход по отпечатку выключен", "Barmoq izi bilan kirish o'chirildi")); return render(); }
+      try {
+        const r = await api("/api/pin/bio_key", {method: "POST"});
+        window.onBioEnroll = ok => {
+          if (ok) SERVER_BIO = true;
+          toast(ok ? T("Вход по отпечатку включён", "Barmoq izi bilan kirish yoqildi")
+                   : T("Не получилось. Попробуйте ещё раз.", "Bo'lmadi. Qaytadan urinib ko'ring."), !ok);
+          render();
+        };
+        Android.bioEnroll(r.bio_key, T("Вход в RentCar", "RentCar ga kirish"), T("Отмена", "Bekor qilish"));
+      } catch (e) { fail(e); }
+    };
+    $("#lockSeg", body).onclick = e => {
+      const x = e.target.closest("button"); if (!x) return;
+      try { localStorage.setItem("ap_lockafter", x.dataset.ms); } catch (err) {}
+      toast(T("Сохранено", "Saqlandi")); render();
+    };
+    $("#langSeg", body).onclick = async e => {
+      const x = e.target.closest("button"); if (!x || x.dataset.l === LANG) return;
+      setLang(x.dataset.l); applyChrome();
+      try { META = await api("/api/meta"); } catch (err) {}
+      body.parentElement.querySelector("header h1").textContent = T("Настройки", "Sozlamalar");
+      render();
+    };
+    $("#setPin", body).onclick = () => showPin("change");
+    const su = $("#setUrl", body); if (su) su.onclick = () => Android.changeUrl();
+    $("#setLogout", body).onclick = async () => {
+      if (await confirmBox(T("Выйти из приложения? Для входа снова понадобится подтверждение в Telegram.",
+                             "Ilovadan chiqasizmi? Qayta kirish uchun Telegramda yana tasdiqlash kerak bo'ladi."),
+                           T("Выйти", "Chiqish"), true)) {
+        await api("/api/logout", {method: "POST"}).catch(() => {}); clearBio(); showLogin();
+      }
+    };
+  };
+  render();
+}
+
 /* ============ запуск ============ */
 let hiddenAt = 0, picking = false;
 document.addEventListener("click", e => {
@@ -1152,7 +1235,7 @@ document.addEventListener("visibilitychange", async () => {
   const away = Date.now() - hiddenAt;
   const wasPicking = picking; picking = false;
   if ($("#app").classList.contains("hidden")) return;
-  if (!wasPicking && hiddenAt && away > 60000) {
+  if (!wasPicking && hiddenAt && away > lockAfter()) {
     await api("/api/lock", {method: "POST"}).catch(() => {});
     return showPin("unlock");
   }
