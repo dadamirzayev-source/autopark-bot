@@ -96,3 +96,23 @@ async def chosen(call: CallbackQuery, callback_data: LangCB, state: FSMContext):
         await call.message.answer(WELCOME[lang].format(name=escape(user.first_name or ""), brand=escape(BRAND_NAME)),
                                   reply_markup=main_menu(lang))
     await call.answer()
+
+
+# ---------- Устаревшие кнопки ----------
+# Если кнопку не обработал ни один раздел (старое сообщение, шаг уже закрыт) —
+# не молчим, а объясняем и предлагаем начать заново.
+stale_router = Router(name="stale")
+
+
+@stale_router.callback_query()
+async def stale_button(call: CallbackQuery, state: FSMContext, lang: str):
+    await state.clear()
+    await call.answer("⌛ " + ("Bu tugma eskirgan. Qaytadan boshlang 👇" if lang == "uz"
+                              else "Эта кнопка устарела. Начните заново 👇"), show_alert=True)
+    if call.from_user.id in ADMIN_IDS:
+        from admin.keyboards import main_menu
+    else:
+        from client.keyboards import main_menu
+    with suppress(TelegramBadRequest):
+        await call.message.edit_reply_markup(reply_markup=None)
+    await call.message.answer("👇", reply_markup=main_menu(lang))

@@ -15,8 +15,10 @@ from client import build_router as build_client_router
 from client.reminders import client_scheduler
 from config import ADMIN_IDS, BOT_TOKEN, FILES_DIR
 from db import init_db
+from fsm_storage import SQLiteStorage
 from i18n import LangMiddleware
 from lang_router import router as lang_router
+from lang_router import stale_router
 from web.server import start_web
 
 
@@ -39,9 +41,9 @@ async def main():
     client_router.callback_query.filter(IsAdmin(inverted=True))
 
     root = Router(name="root")
-    root.include_routers(lang_router, build_admin_router(), client_router)
+    root.include_routers(lang_router, build_admin_router(), client_router, stale_router)
 
-    dp = Dispatcher()
+    dp = Dispatcher(storage=SQLiteStorage())  # шаги диалогов переживают перезапуск сервера
     dp.message.outer_middleware(LangMiddleware())
     dp.callback_query.outer_middleware(LangMiddleware())
     dp["admin_bot"] = bot  # уведомления Шавкату тоже через этот бот

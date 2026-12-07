@@ -65,7 +65,7 @@ def rate_button_text(rate: str, data: dict, lang: str) -> str:
     if rate == "day":
         return tr(lang, f"💵 Посуточно — {money(data['price'], lang)}/сутки", f"💵 Kunlik — {money(data['price'], lang)}/kun")
     if rate == "month":
-        return tr(lang, f"📆 Помесячно — {money(data['price_month'], lang)}/мес.", f"📆 Oylik — {money(data['price_month'], lang)}/oy")
+        return tr(lang, f"📆 Помесячно — {money(data.get('price_month', 0), lang)}/мес.", f"📆 Oylik — {money(data.get('price_month', 0), lang)}/oy")
     return tr(lang, "🤝 Договорная цена", "🤝 Kelishilgan narx")
 
 
@@ -146,7 +146,7 @@ async def pick_start(call: CallbackQuery, callback_data: CalCB, state: FSMContex
                                  show_alert=True)
     await state.update_data(start=day.isoformat())
 
-    if data["rate"] == "month":
+    if data.get("rate", "day") == "month":
         # Помесячно: выбираем срок в месяцах (только те, что не пересекаются с другими бронями)
         kb = InlineKeyboardBuilder()
         options = [m for m in (1, 2, 3, 6, 12) if not overlaps(day, add_months(day, m), ranges)]
@@ -154,7 +154,7 @@ async def pick_start(call: CallbackQuery, callback_data: CalCB, state: FSMContex
             return await call.answer(tr(lang, "С этой даты машина свободна меньше месяца. Выберите другую дату.",
                                         "Bu sanadan mashina bir oydan kam bo'sh. Boshqa sanani tanlang."), show_alert=True)
         for m in options:
-            kb.button(text=f"{m} {tr(lang, 'мес.', 'oy')} — {money(m * data['price_month'], lang)}",
+            kb.button(text=f"{m} {tr(lang, 'мес.', 'oy')} — {money(m * data.get('price_month', 0), lang)}",
                       callback_data=PickCB(what="months", value=str(m)), style=BLUE)
         kb.button(text=tr(lang, "📅 Другая дата", "📅 Boshqa sana"), callback_data=FlowCB(action="dates"))
         kb.adjust(1)
@@ -187,7 +187,7 @@ async def pick_months(call: CallbackQuery, callback_data: PickCB, state: FSMCont
     end = add_months(start, months)
     if months not in (1, 2, 3, 6, 12) or overlaps(start, end, await busy_ranges(data["car_id"])):
         return await call.answer(tr(lang, "Этот срок уже недоступен", "Bu muddat endi mavjud emas"), show_alert=True)
-    await state.update_data(end=end.isoformat(), months=months, total=months * data["price_month"])
+    await state.update_data(end=end.isoformat(), months=months, total=months * data.get("price_month", 0))
     await show_summary(call.message, state, lang)
     await call.answer()
 
@@ -201,7 +201,7 @@ async def pick_end(call: CallbackQuery, callback_data: CalCB, state: FSMContext,
     if not (start < end <= latest_end(start, ranges)):
         return await call.answer(tr(lang, "Эту дату выбрать нельзя", "Bu sanani tanlab bo'lmaydi"), show_alert=True)
     days = rent_days(data["start"], end.isoformat())
-    total = days * data["price"] if data["rate"] == "day" else 0
+    total = days * data["price"] if data.get("rate", "day") == "day" else 0
     await state.update_data(end=end.isoformat(), months=0, total=total)
     await show_summary(call.message, state, lang)
     await call.answer()
@@ -215,11 +215,11 @@ async def show_summary(message: Message, state: FSMContext, lang: str):
     kb.button(text=tr(lang, "✅ Далее", "✅ Davom etish"), callback_data=FlowCB(action="next"), style=GREEN)
     kb.button(text=tr(lang, "📅 Изменить даты", "📅 Sanalarni o'zgartirish"), callback_data=FlowCB(action="dates"))
     kb.adjust(1)
-    if data["rate"] == "month":
-        price_line = (f"💵 {tr(lang, 'Аренда', 'Ijara')}: {data['months']} × {money(data['price_month'], lang)} = "
+    if data.get("rate", "day") == "month":
+        price_line = (f"💵 {tr(lang, 'Аренда', 'Ijara')}: {data['months']} × {money(data.get('price_month', 0), lang)} = "
                       f"<b>{money(data['total'], lang)}</b>")
         period = f"{data['months']} {tr(lang, 'мес.', 'oy')}"
-    elif data["rate"] == "day":
+    elif data.get("rate", "day") == "day":
         price_line = (f"💵 {tr(lang, 'Аренда', 'Ijara')}: {days} × {money(data['price'], lang)} = "
                       f"<b>{money(data['total'], lang)}</b>")
         period = f"{days} {days_word(lang)}"
@@ -396,7 +396,7 @@ async def confirm(call: CallbackQuery, state: FSMContext, admin_bot: Bot, lang: 
         "INSERT INTO bookings (car_id, client_id, start_date, end_date, total_price, deposit, "
         "status, rate_type, months, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
         (data["car_id"], client["id"], data["start"], data["end"], data["total"],
-         data["deposit"], data["rate"], data.get("months") or 0, now_str()),
+         data["deposit"], data.get("rate", "day"), data.get("months") or 0, now_str()),
     )
     await state.clear()
     phone = ""

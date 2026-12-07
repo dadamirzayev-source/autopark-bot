@@ -13,12 +13,12 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import services
-from db import fetchone, find_bookings, find_client_by_phone
+from db import fetchone, find_bookings, find_client_by_phone, find_conflict
 from i18n import tr
 from utils import RATE_TYPE, add_months, car_rates, d, lbl, money, parse_amount, parse_date, rent_days, today
 
 from .bookings import send_booking_card
-from .keyboards import CANCEL, MENU_TEXTS, CarCB, ClientCB, cancel_kb
+from .keyboards import CANCEL, MENU_TEXTS, BookingCB, CarCB, ClientCB, cancel_kb
 
 router = Router()
 TEXT_INPUT = F.text & ~F.text.in_(MENU_TEXTS)
@@ -54,6 +54,22 @@ async def start(call: CallbackQuery, callback_data: CarCB, state: FSMContext, la
         return await call.answer()
     if car["status"] == "rented":
         return await call.answer(tr(lang, "Машина уже в аренде", "Mashina allaqachon ijarada"), show_alert=True)
+    # Сегодня по машине уже есть бронь — выдавать нужно по ней
+    t = today()
+    clash = await find_conflict(car["id"], t.isoformat(), (t + timedelta(days=1)).isoformat())
+    if clash:
+        b = await fetchone("SELECT b.*, cl.full_name FROM bookings b JOIN clients cl ON cl.id = b.client_id WHERE b.id = ?",
+                           (clash["id"],))
+        kb = InlineKeyboardBuilder()
+        kb.button(text=tr(lang, f"📄 Открыть бронь #{b['id']}", f"📄 #{b['id']} bronni ochish"),
+                  callback_data=BookingCB(action="open", id=b["id"]), style="primary")
+        await call.message.answer(
+            tr(lang, f"ℹ️ На сегодня у этой машины уже есть бронь #{b['id']}: {escape(b['full_name'])}, "
+                     f"{d(b['start_date'])} — {d(b['end_date'])}.\nЕсли это тот клиент — выдайте машину по этой брони.",
+               f"ℹ️ Bugun bu mashinada #{b['id']} bron bor: {escape(b['full_name'])}, "
+               f"{d(b['start_date'])} — {d(b['end_date'])}.\nAgar shu mijoz bo'lsa — mashinani shu bron bo'yicha bering."),
+            reply_markup=kb.as_markup())
+        return await call.answer()
     await state.clear()
     await state.set_state(RentOut.phone)
     await state.update_data(car_id=car["id"], car_name=car["name"], plate=car["plate"],
@@ -139,22 +155,40 @@ async def got_rate(call: CallbackQuery, callback_data: RentCB, state: FSMContext
     await call.answer()
 
 
+async def _free_until(car_id: int) -> str | None:
+    """Дата начала ближайшей следующей брони (до неё машину можно сдать) или None."""
+    row = await fetchone(
+        "SELECT MIN(start_date) AS s FROM bookings WHERE car_id = ? AND status IN ('confirmed', 'active') AND start_date > ?",
+        (car_id, today().isoformat()))
+    return row["s"] if row and row["s"] else None
+
+
 async def ask_term(message: Message, state: FSMContext, lang: str):
     data = await state.get_data()
     await state.set_state(RentOut.term)
+    limit = await _free_until(data["car_id"])
+    await state.update_data(free_until=limit)
+    note = (tr(lang, f"\nℹ️ Машина свободна до {d(limit)} (дальше — бронь).", f"\nℹ️ Mashina {d(limit)} gacha bo'sh (keyin — bron).")
+            if limit else "")
     if data["rate"] == "month":
         rows = [(f"{m} {tr(lang, 'мес.', 'oy')}" + (f" — {money(m * data['price_month'], lang)}" if data["price_month"] else ""),
-                 RentCB(action="months", value=str(m)), "primary") for m in (1, 2, 3, 6, 12)]
+                 RentCB(action="months", value=str(m)), "primary") for m in (1, 2, 3, 6, 12)
+                if not limit or add_months(today(), m).isoformat() <= limit]
+        if not rows:
+            await state.clear()
+            return await message.answer(tr(lang, f"😔 Машина свободна только до {d(limit)} — меньше месяца. Выберите посуточно.",
+                                           f"😔 Mashina faqat {d(limit)} gacha bo'sh — bir oydan kam. Kunlik tanlang."))
         kb = _kb(*rows)
         kb.adjust(1)
-        return await message.answer(tr(lang, "На сколько месяцев? (с сегодняшнего дня)", "Necha oyga? (bugundan boshlab)"),
+        return await message.answer(tr(lang, "На сколько месяцев? (с сегодняшнего дня)", "Necha oyga? (bugundan boshlab)") + note,
                                     reply_markup=kb.as_markup())
-    rows = [(f"+{n} {tr(lang, 'дн.', 'kun')}", RentCB(action="days", value=str(n)), "primary") for n in (1, 2, 3, 5, 7, 10, 14, 30)]
+    rows = [(f"+{n} {tr(lang, 'дн.', 'kun')}", RentCB(action="days", value=str(n)), "primary") for n in (1, 2, 3, 5, 7, 10, 14, 30)
+            if not limit or (today() + timedelta(days=n)).isoformat() <= limit]
     kb = _kb(*rows)
     kb.adjust(4)
     await message.answer(
         tr(lang, "На сколько дней? Нажмите кнопку или напишите дату возврата <code>ДД.ММ.ГГГГ</code>",
-           "Necha kunga? Tugmani bosing yoki qaytarish sanasini yozing <code>KK.OO.YYYY</code>"),
+           "Necha kunga? Tugmani bosing yoki qaytarish sanasini yozing <code>KK.OO.YYYY</code>") + note,
         reply_markup=kb.as_markup())
 
 
@@ -163,6 +197,9 @@ async def _set_term(target: Message, state: FSMContext, lang: str, end: str, mon
     start = today().isoformat()
     if end <= start:
         return await target.answer(tr(lang, "Дата возврата должна быть позже сегодняшней", "Qaytarish sanasi bugundan keyin bo'lishi kerak"))
+    if data.get("free_until") and end > data["free_until"]:
+        return await target.answer(tr(lang, f"С {d(data['free_until'])} машина забронирована. Выберите дату возврата не позже {d(data['free_until'])}.",
+                                      f"{d(data['free_until'])} dan mashina band. Qaytarish sanasini {d(data['free_until'])} dan kech qilmang."))
     days = rent_days(start, end)
     if data["rate"] == "month":
         total = months * data["price_month"]
