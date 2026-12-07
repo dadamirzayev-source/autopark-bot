@@ -247,7 +247,8 @@ async def car(car_id: int, lang: str = "ru") -> dict:
                             WHERE b.car_id = ? AND p.kind = 'rent'), 0) AS income,
                   COALESCE((SELECT SUM(amount) FROM expenses WHERE car_id = ?), 0) AS expenses""",
         (car_id, car_id))
-    return {**car_row(c, lang), "bookings": [booking_row(b, lang) for b in active + current],
+    return {**car_row(c, lang), "status_actions": await services.car_status_actions(c),
+            "bookings": [booking_row(b, lang) for b in active + current],
             "history": [booking_row(b, lang) for b in history[:10]],
             "expenses": [expense_row(e, lang) for e in exp], "income_total": totals["income"],
             "expenses_total": totals["expenses"]}
@@ -268,14 +269,11 @@ async def car_save(car_id: int | None, data: dict, lang: str = "ru") -> dict:
     trans = data.get("transmission") or None
     if trans and trans not in TRANSMISSION:
         raise ApiError(tr(lang, "Неверная коробка", "Noto'g'ri uzatmalar qutisi"))
-    status = data.get("status") or "free"
-    if status not in CAR_STATUS:
-        raise ApiError(tr(lang, "Неверный статус", "Noto'g'ri holat"))
     values = [name, plate, price, price_month, negotiable, deposit, trans,
-              str(data.get("description", "")).strip()[:500] or None, status]
+              str(data.get("description", "")).strip()[:500] or None]
     values += [_date(data.get(f), lbl(DOC_FIELDS, f, lang), lang, allow_none=True) for f in DOC_FIELDS]
     cols = ["name", "plate", "price_per_day", "price_per_month", "price_negotiable", "deposit", "transmission",
-            "description", "status", *DOC_FIELDS]
+            "description", *DOC_FIELDS]
     if car_id:
         if not await fetchone("SELECT id FROM cars WHERE id = ?", (car_id,)):
             raise ApiError(tr(lang, "Машина не найдена", "Mashina topilmadi"))
@@ -288,10 +286,11 @@ async def car_save(car_id: int | None, data: dict, lang: str = "ru") -> dict:
 
 
 async def car_status(car_id: int, status: str, lang: str = "ru") -> dict:
-    if status not in CAR_STATUS:
-        raise ApiError(tr(lang, "Неверный статус", "Noto'g'ri holat"))
-    await execute("UPDATE cars SET status = ? WHERE id = ?", (status, car_id))
-    return await car(car_id, lang)
+    try:
+        msg = await services.set_car_status(car_id, status, lang=lang)
+    except services.ServiceError as e:
+        raise ApiError(str(e))
+    return {**(await car(car_id, lang)), "message": msg}
 
 
 async def car_photo(car_id: int, path: str, lang: str = "ru") -> dict:

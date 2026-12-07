@@ -245,3 +245,40 @@ async def create_booking(car_id: int, full_name: str, phone: str, start: str, en
         (car_id, client_id, start, end, total, deposit, comment.strip()[:300] or None, rate_type,
          months if rate_type == "month" else 0, now_str()),
     )
+
+
+# ---------- Статус машины: меняется только через действия ----------
+# free   → rented : только выдачей машины по брони (issue)
+# rented → free   : только возвратом машины (return_car)
+# free   → repair : вручную («Отправить в ремонт»)
+# repair → free   : вручную («Ремонт окончен»)
+# repair → rented : выдачей машины по брони
+async def car_status_actions(car: dict) -> list[str]:
+    """Какие ручные действия со статусом доступны: repair / free / fix."""
+    if car["status"] == "free":
+        return ["repair"]
+    if car["status"] == "repair":
+        return ["free"]
+    # «В аренде», но активной брони нет (старые данные) — разрешаем исправить
+    active = await fetchone("SELECT id FROM bookings WHERE car_id = ? AND status = 'active'", (car["id"],))
+    return [] if active else ["fix"]
+
+
+async def set_car_status(car_id: int, target: str, lang: str = "ru") -> str:
+    car = await fetchone("SELECT * FROM cars WHERE id = ?", (car_id,))
+    if not car:
+        raise ServiceError(tr(lang, "Машина не найдена", "Mashina topilmadi"))
+    if target == "rented":
+        raise ServiceError(tr(lang, "«В аренде» ставится само, когда вы выдаёте машину по брони.",
+                              "«Ijarada» holati bron bo'yicha mashina berilganda o'zi qo'yiladi."))
+    allowed = await car_status_actions(car)
+    if car["status"] == "rented" and "fix" not in allowed:
+        raise ServiceError(tr(lang, "Машина в аренде. Статус сменится сам, когда вы отметите возврат машины в брони.",
+                              "Mashina ijarada. Bronda mashina qaytarilganini belgilaganingizda holat o'zi o'zgaradi."))
+    if target == "repair" and "repair" in allowed:
+        await execute("UPDATE cars SET status = 'repair' WHERE id = ?", (car_id,))
+        return tr(lang, "🔧 Машина отправлена в ремонт", "🔧 Mashina ta'mirga yuborildi")
+    if target == "free" and ("free" in allowed or "fix" in allowed):
+        await execute("UPDATE cars SET status = 'free' WHERE id = ?", (car_id,))
+        return tr(lang, "🟢 Машина свободна", "🟢 Mashina bo'sh")
+    raise ServiceError(tr(lang, "Так изменить статус нельзя", "Holatni bunday o'zgartirib bo'lmaydi"))

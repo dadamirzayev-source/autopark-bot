@@ -7,6 +7,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+import services
 from config import FILES_DIR
 from db import execute, fetchall, fetchone
 from i18n import both, tr
@@ -116,6 +117,9 @@ async def car_card(car_id: int, lang: str):
         """SELECT b.id, b.end_date, cl.full_name, cl.phone FROM bookings b
            JOIN clients cl ON cl.id = b.client_id
            WHERE b.car_id = ? AND b.status = 'active'""", (car_id,))
+    if car["status"] == "rented" and active:
+        lines.append(tr(lang, "ℹ️ Станет «Свободна», когда вы отметите возврат в брони.",
+                        "ℹ️ Bronda qaytarilganini belgilaganingizda «Bo'sh» bo'ladi."))
     if active:
         lines += ["", tr(lang, "🔑 Сейчас у: ", "🔑 Hozir: ") + f"{escape(active['full_name'])} ({escape(active['phone'] or '—')})",
                   f"{tr(lang, 'Вернуть', 'Qaytarish')}: {d(active['end_date'])}"]
@@ -126,9 +130,16 @@ async def car_card(car_id: int, lang: str):
         lines.append(tr(lang, "🗓 Следующая бронь: ", "🗓 Keyingi bron: ") + f"{d(next_b['start_date'])} — {d(next_b['end_date'])}")
 
     kb = InlineKeyboardBuilder()
-    for status in CAR_STATUS:
-        if status != car["status"]:
-            kb.button(text=lbl(CAR_STATUS, status, lang), callback_data=CarCB(action="status", id=car_id, value=status))
+    for act in await services.car_status_actions(car):
+        if act == "repair":
+            kb.button(text=tr(lang, "🔧 Отправить в ремонт", "🔧 Ta'mirga yuborish"),
+                      callback_data=CarCB(action="status", id=car_id, value="repair"), style="danger")
+        elif act == "free":
+            kb.button(text=tr(lang, "🟢 Ремонт окончен — свободна", "🟢 Ta'mir tugadi — bo'sh"),
+                      callback_data=CarCB(action="status", id=car_id, value="free"), style="success")
+        else:
+            kb.button(text=tr(lang, "🛠 Аренды нет — сделать свободной", "🛠 Ijara yo'q — bo'sh qilish"),
+                      callback_data=CarCB(action="status", id=car_id, value="free"))
     for field in DOC_FIELDS:
         kb.button(text=f"📅 {lbl(DOC_FIELDS, field, lang)}", callback_data=CarCB(action="date", id=car_id, value=field))
     kb.button(text=tr(lang, "💵 Цена/сутки", "💵 Kunlik narx"), callback_data=CarCB(action="price", id=car_id, value="day"))
@@ -158,18 +169,13 @@ async def open_car(call: CallbackQuery, callback_data: CarCB, lang: str):
 
 @router.callback_query(CarCB.filter(F.action == "status"))
 async def change_status(call: CallbackQuery, callback_data: CarCB, lang: str):
-    if callback_data.value not in CAR_STATUS:
-        return await call.answer()
-    active = await fetchone("SELECT id FROM bookings WHERE car_id = ? AND status = 'active'", (callback_data.id,))
-    await execute("UPDATE cars SET status = ? WHERE id = ?", (callback_data.value, callback_data.id))
+    try:
+        msg = await services.set_car_status(callback_data.id, callback_data.value, lang=lang)
+    except services.ServiceError as e:
+        return await call.answer(str(e), show_alert=True)
     text, kb = await car_card(callback_data.id, lang)
     await call.message.edit_text(text, reply_markup=kb)
-    if active and callback_data.value != "rented":
-        await call.answer(tr(lang, f"Статус изменён. Внимание: по брони #{active['id']} машина всё ещё числится в аренде.",
-                             f"Holat o'zgartirildi. Diqqat: #{active['id']} bron bo'yicha mashina hali ijarada."),
-                          show_alert=True)
-    else:
-        await call.answer(tr(lang, "Статус изменён", "Holat o'zgartirildi"))
+    await call.answer(msg)
 
 
 # ---------- Даты документов ----------

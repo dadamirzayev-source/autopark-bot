@@ -1073,8 +1073,13 @@ function renderCar(body, c) {
       ${Object.entries(META.doc_fields).map(([k, t]) => `<div class="row"><span>${esc(t)}</span><b>${T("до ", "")}${d(c[k])}${T("", " gacha")}</b></div>`).join("")}
       ${c.warnings.map(w => `<div class="red" style="margin-top:4px">${esc(w)}</div>`).join("")}
     </div>
-    <div class="seg" id="cst" style="margin-bottom:12px">${Object.entries(META.car_status).map(([k, t]) =>
-      `<button data-s="${k}" class="${k === c.status ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
+    <div id="cst">${(c.status_actions || []).map(a => a === "repair"
+        ? `<button class="btn red" data-s="repair">🔧 ${T("Отправить в ремонт", "Ta'mirga yuborish")}</button>`
+        : a === "free" ? `<button class="btn green" data-s="free">🟢 ${T("Ремонт окончен — свободна", "Ta'mir tugadi — bo'sh")}</button>`
+        : `<button class="btn" data-s="free">🛠 ${T("Аренды нет — сделать свободной", "Ijara yo'q — bo'sh qilish")}</button>`).join("")}
+      ${c.status === "rented" && !(c.status_actions || []).length ? `<div class="found" style="margin:0 0 12px">ℹ️ ${T(
+        "Машина в аренде. Станет «Свободна», когда вы отметите возврат в брони.",
+        "Mashina ijarada. Bronda qaytarilganini belgilaganingizda «Bo'sh» bo'ladi.")}</div>` : ""}</div>
     <button class="btn" id="cedit">✏️ ${T("Изменить данные", "Ma'lumotlarni o'zgartirish")}</button>
     <div class="card"><h2>${T("Итого за всё время", "Butun davr uchun jami")}</h2>
       <div class="row"><span>${T("Доход", "Daromad")}</span><b>${money(c.income_total)}</b></div>
@@ -1094,8 +1099,13 @@ function renderCar(body, c) {
     try { renderCar(body, await api(`/api/cars/${c.id}/photo`, {method: "POST", body: fd})); toast(T("Фото сохранено", "Rasm saqlandi")); } catch (err) { fail(err); }
   };
   $("#cst", body).onclick = async e => {
-    const x = e.target.closest("button"); if (!x || x.dataset.s === c.status) return;
-    try { renderCar(body, await api(`/api/cars/${c.id}/status`, {method: "POST", json: {status: x.dataset.s}})); toast(T("Статус изменён", "Holat o'zgartirildi")); } catch (err) { fail(err); }
+    const x = e.target.closest("button[data-s]"); if (!x) return;
+    if (x.dataset.s === "repair" && !await confirmBox(T("Отправить машину в ремонт? Клиенты не увидят её в каталоге, пока ремонт не закончится.",
+        "Mashinani ta'mirga yuborasizmi? Ta'mir tugaguncha mijozlar uni katalogda ko'rmaydi."), T("В ремонт", "Ta'mirga"), true)) return;
+    try {
+      const r = await api(`/api/cars/${c.id}/status`, {method: "POST", json: {status: x.dataset.s}});
+      renderCar(body, r); toast(r.message);
+    } catch (err) { fail(err); }
   };
   $("#cedit", body).onclick = () => carForm(c, body);
   $("#cexp", body).onclick = () => expenseForm(c.id, reload);
