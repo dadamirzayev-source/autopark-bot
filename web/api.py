@@ -8,8 +8,8 @@ import services
 from db import BOOKING_SELECT, debtors, execute, fetchall, fetchone, find_bookings, get_booking
 from i18n import tr
 from notify import send_to_client
-from utils import (BOOKING_STATUS, CAR_STATUS, DEPOSIT_STATUS, DOC_FIELDS, METHOD, TRANSMISSION,
-                   doc_warnings, labels, lbl, now_str, rent_days, today, tomorrow)
+from utils import (BOOKING_STATUS, CAR_STATUS, DEPOSIT_STATUS, DOC_FIELDS, METHOD, RATE_TYPE, TRANSMISSION,
+                   doc_warnings, labels, lbl, now_str, rent_days, tariff_text, today, tomorrow)
 
 EXPENSE_CATEGORIES = {
     "fuel": {"ru": "Бензин", "uz": "Benzin"},
@@ -75,6 +75,7 @@ def booking_row(b: dict, lang: str) -> dict:
         "deposit": b["deposit"], "deposit_status": b["deposit_status"],
         "deposit_status_text": lbl(DEPOSIT_STATUS, b["deposit_status"], lang),
         "deposit_held": b["deposit_held"], "comment": b.get("comment") or "",
+        "rate_type": b.get("rate_type") or "day", "months": b.get("months") or 0, "tariff": tariff_text(b, lang),
         "overdue_days": (today() - date.fromisoformat(b["end_date"])).days if overdue else 0,
         "created_at": b["created_at"],
     }
@@ -149,16 +150,25 @@ async def booking_action(booking_id: int, action: str, data: dict, lang: str = "
     return {"message": msg, "booking": await booking(booking_id, lang)}
 
 
+async def booking_set_price(booking_id: int, data: dict, lang: str = "ru") -> dict:
+    try:
+        msg = await services.set_price(booking_id, _int(data.get("amount"), tr(lang, "сумма", "summa"), lang), lang=lang)
+    except services.ServiceError as e:
+        raise ApiError(str(e))
+    return {"message": msg, "booking": await booking(booking_id, lang)}
+
+
 async def booking_create(data: dict, lang: str = "ru") -> dict:
     try:
         bid = await services.create_booking(
             _int(data.get("car_id"), tr(lang, "машина", "mashina"), lang),
             str(data.get("name", "")), str(data.get("phone", "")),
             _date(data.get("start"), tr(lang, "получение", "olish"), lang),
-            _date(data.get("end"), tr(lang, "возврат", "qaytarish"), lang),
+            _date(data.get("end"), tr(lang, "возврат", "qaytarish"), lang, allow_none=True),
             _int(data.get("total"), tr(lang, "сумма", "summa"), lang, allow_none=True),
             _int(data.get("deposit"), tr(lang, "залог", "garov"), lang, allow_none=True),
-            str(data.get("comment", "")), lang=lang)
+            str(data.get("comment", "")), lang=lang, rate_type=str(data.get("rate_type") or "day"),
+            months=_int(data.get("months") or 0, tr(lang, "месяцы", "oylar"), lang))
     except services.ServiceError as e:
         raise ApiError(str(e))
     return {"message": tr(lang, f"Бронь #{bid} создана", f"#{bid} bron yaratildi"), "booking": await booking(bid, lang)}
@@ -207,6 +217,7 @@ async def dashboard(lang: str = "ru") -> dict:
 def car_row(c: dict, lang: str) -> dict:
     return {
         "id": c["id"], "name": c["name"], "plate": c["plate"], "price": c["price_per_day"],
+        "price_month": c["price_per_month"] or 0, "negotiable": bool(c["price_negotiable"]),
         "deposit": c["deposit"], "status": c["status"], "status_text": lbl(CAR_STATUS, c["status"], lang),
         "transmission": c["transmission"] or "", "description": c["description"] or "",
         "photo": c["photo"] or "", "insurance_until": c["insurance_until"] or "",
@@ -247,9 +258,12 @@ async def car_save(car_id: int | None, data: dict, lang: str = "ru") -> dict:
     plate = str(data.get("plate", "")).strip().upper()[:20]
     if not name or not plate:
         raise ApiError(tr(lang, "Укажите название и госномер", "Nomi va davlat raqamini kiriting"))
-    price = _int(data.get("price"), tr(lang, "цена", "narx"), lang)
-    if not price:
-        raise ApiError(tr(lang, "Укажите цену за сутки", "Bir kunlik narxni kiriting"))
+    price = _int(data.get("price") or 0, tr(lang, "цена", "narx"), lang)
+    price_month = _int(data.get("price_month") or 0, tr(lang, "цена за месяц", "oylik narx"), lang)
+    negotiable = 1 if data.get("negotiable") else 0
+    if not price and not price_month and not negotiable:
+        raise ApiError(tr(lang, "Укажите цену за сутки, за месяц или отметьте «Договорная»",
+                          "Kunlik, oylik narxni kiriting yoki «Kelishilgan» ni belgilang"))
     deposit = _int(data.get("deposit") or 0, tr(lang, "залог", "garov"), lang)
     trans = data.get("transmission") or None
     if trans and trans not in TRANSMISSION:
@@ -257,9 +271,11 @@ async def car_save(car_id: int | None, data: dict, lang: str = "ru") -> dict:
     status = data.get("status") or "free"
     if status not in CAR_STATUS:
         raise ApiError(tr(lang, "Неверный статус", "Noto'g'ri holat"))
-    values = [name, plate, price, deposit, trans, str(data.get("description", "")).strip()[:500] or None, status]
+    values = [name, plate, price, price_month, negotiable, deposit, trans,
+              str(data.get("description", "")).strip()[:500] or None, status]
     values += [_date(data.get(f), lbl(DOC_FIELDS, f, lang), lang, allow_none=True) for f in DOC_FIELDS]
-    cols = ["name", "plate", "price_per_day", "deposit", "transmission", "description", "status", *DOC_FIELDS]
+    cols = ["name", "plate", "price_per_day", "price_per_month", "price_negotiable", "deposit", "transmission",
+            "description", "status", *DOC_FIELDS]
     if car_id:
         if not await fetchone("SELECT id FROM cars WHERE id = ?", (car_id,)):
             raise ApiError(tr(lang, "Машина не найдена", "Mashina topilmadi"))
@@ -433,9 +449,10 @@ async def expense_delete(expense_id: int, lang: str = "ru") -> dict:
 
 
 async def meta(lang: str = "ru") -> dict:
-    cars_ = await fetchall("SELECT id, name, plate, price_per_day, deposit, status FROM cars ORDER BY name")
+    cars_ = await fetchall("SELECT * FROM cars ORDER BY name")
     return {"categories": labels(EXPENSE_CATEGORIES, lang), "fuel_levels": labels(FUEL_LEVELS, lang),
             "transmission": labels(TRANSMISSION, lang), "car_status": labels(CAR_STATUS, lang),
-            "doc_fields": labels(DOC_FIELDS, lang), "today": today().isoformat(),
+            "doc_fields": labels(DOC_FIELDS, lang), "rate_types": labels(RATE_TYPE, lang), "today": today().isoformat(),
             "cars": [{"id": c["id"], "name": c["name"], "plate": c["plate"], "price": c["price_per_day"],
+                      "price_month": c["price_per_month"] or 0, "negotiable": bool(c["price_negotiable"]),
                       "deposit": c["deposit"], "status": c["status"]} for c in cars_]}

@@ -5,6 +5,7 @@ from html import escape
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, FSInputFile, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -12,9 +13,9 @@ import services
 from config import ADMIN_IDS
 from db import fetchone, find_bookings, get_booking
 from i18n import both, lang_of, tr
-from utils import booking_card, cut, d, dm, short_name, today, tomorrow
+from utils import booking_card, cut, d, dm, money, parse_amount, short_name, today, tomorrow, tariff_text
 
-from .keyboards import BTN_BOOKINGS, BookingCB, ExtCB, MenuCB, booking_kb, bookings_menu_kb
+from .keyboards import BTN_BOOKINGS, MENU_TEXTS, BookingCB, ExtCB, MenuCB, booking_kb, bookings_menu_kb, cancel_kb
 
 router = Router()
 
@@ -172,3 +173,40 @@ async def extension_no(call: CallbackQuery, callback_data: ExtCB, lang: str):
     with suppress(TelegramBadRequest):
         await call.message.edit_text(call.message.html_text + tr(lang, "\n\n❌ <b>Отказано</b>", "\n\n❌ <b>Rad etildi</b>"))
     await call.answer(msg)
+
+
+# ---------- Цена брони: договорная, скидка ----------
+class PriceStates(StatesGroup):
+    amount = State()
+
+
+@router.callback_query(BookingCB.filter(F.action == "price"))
+async def price_start(call: CallbackQuery, callback_data: BookingCB, state: FSMContext, lang: str):
+    b = await get_booking(callback_data.id)
+    if not b:
+        return await call.answer()
+    await state.set_state(PriceStates.amount)
+    await state.update_data(booking_id=b["id"])
+    current = money(b["total_price"], lang) if b["total_price"] else tr(lang, "не указана", "kiritilmagan")
+    await call.message.answer(
+        tr(lang, f"💵 <b>Цена брони #{b['id']}</b> за весь срок ({tariff_text(b, lang)}, {d(b['start_date'])} — "
+                 f"{d(b['end_date'])})\nСейчас: {current}\n\nНапишите сумму цифрами, например <code>4500000</code>",
+           f"💵 <b>#{b['id']} bron narxi</b> butun muddat uchun ({tariff_text(b, lang)}, {d(b['start_date'])} — "
+           f"{d(b['end_date'])})\nHozir: {current}\n\nSummani raqam bilan yozing, masalan <code>4500000</code>"),
+        reply_markup=cancel_kb(lang))
+    await call.answer()
+
+
+@router.message(PriceStates.amount, F.text, ~F.text.in_(MENU_TEXTS))
+async def price_save(message: Message, state: FSMContext, bot: Bot, lang: str):
+    amount = parse_amount(message.text)
+    if not amount:
+        return await message.answer(tr(lang, "Введите сумму цифрами, например <code>4500000</code>",
+                                       "Summani raqam bilan kiriting, masalan <code>4500000</code>"))
+    data = await state.get_data()
+    await state.clear()
+    try:
+        msg = await services.set_price(data["booking_id"], amount, lang=lang)
+    except services.ServiceError as e:
+        return await message.answer(f"❌ {e}")
+    await send_booking_card(bot, message.chat.id, data["booking_id"], lang, header=f"✅ {msg}\n\n")

@@ -57,6 +57,11 @@ class FlowCB(CallbackData, prefix="bf"):
     action: str  # next | dates | confirm
 
 
+class PickCB(CallbackData, prefix="pk"):
+    what: str   # rate | months
+    value: str
+
+
 class MyCB(CallbackData, prefix="my"):
     action: str  # cancel | ext | extdays
     id: int

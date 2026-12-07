@@ -23,13 +23,14 @@ async def send_client_reminders(bot: Bot):
     for b in await find_bookings("b.status = 'confirmed' AND b.start_date = ?", (tm,)):
         lang = await lang_of(b["tg_id"])
         left = b["total_price"] - b["paid"]
+        pay = money(left, lang) if b["total_price"] else tr(lang, "по договорённости", "kelishuv bo'yicha")
         deposit = (tr(lang, f" + залог {money(b['deposit'], lang)}", f" + garov {money(b['deposit'], lang)}")
                    if b["deposit"] else "")
         text = tr(lang,
                   f"🔔 Напоминаем: <b>завтра, {d(b['start_date'])}</b>, вы забираете {escape(b['car_name'])}.\n"
-                  f"Возьмите паспорт и права. К оплате: {money(left, lang)}",
+                  f"Возьмите паспорт и права. К оплате: {pay}",
                   f"🔔 Eslatma: <b>ertaga, {d(b['start_date'])}</b>, siz {escape(b['car_name'])} mashinasini olasiz.\n"
-                  f"Pasport va guvohnomani olishni unutmang. To'lov: {money(left, lang)}") + deposit + phone
+                  f"Pasport va guvohnomani olishni unutmang. To'lov: {pay}") + deposit + phone
         with suppress(Exception):
             await bot.send_message(b["tg_id"], text)
 

@@ -131,6 +131,13 @@ CAR_EXTRA_COLUMNS = {
     "transmission": "TEXT",  # auto | manual
     "description": "TEXT",
     "photo": "TEXT",         # путь к файлу на сервере
+    "price_per_month": "INTEGER NOT NULL DEFAULT 0",   # 0 — помесячной аренды нет
+    "price_negotiable": "INTEGER NOT NULL DEFAULT 0",  # 1 — можно по договорной цене
+}
+
+BOOKING_EXTRA_COLUMNS = {
+    "rate_type": "TEXT NOT NULL DEFAULT 'day'",  # day | month | custom (договорная)
+    "months": "INTEGER NOT NULL DEFAULT 0",       # для помесячной аренды
 }
 
 
@@ -143,6 +150,11 @@ async def init_db():
         for col, col_type in CAR_EXTRA_COLUMNS.items():
             if col not in existing:
                 await db.execute(f"ALTER TABLE cars ADD COLUMN {col} {col_type}")
+        async with db.execute("PRAGMA table_info(bookings)") as cur:
+            existing_b = {row["name"] for row in await cur.fetchall()}
+        for col, col_type in BOOKING_EXTRA_COLUMNS.items():
+            if col not in existing_b:
+                await db.execute(f"ALTER TABLE bookings ADD COLUMN {col} {col_type}")
         # Колонки PIN-кода и биометрии в sessions
         from web.pinlock import SESSION_EXTRA_COLUMNS
         async with db.execute("PRAGMA table_info(sessions)") as cur:

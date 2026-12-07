@@ -10,8 +10,8 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from config import FILES_DIR
 from db import execute, fetchall, fetchone
 from i18n import both, tr
-from utils import (CAR_STATUS, DOC_FIELDS, TRANSMISSION, cut, d, doc_warnings, lbl, money, now_str,
-                   parse_amount, parse_date)
+from utils import (CAR_STATUS, DOC_FIELDS, TRANSMISSION, car_prices_text, cut, d, doc_warnings, lbl, money,
+                   now_str, parse_amount, parse_date)
 
 from .keyboards import BTN_CARS, MENU_TEXTS, BookingCB, CarCB, cancel_kb
 
@@ -37,6 +37,10 @@ class CarPhoto(StatesGroup):
 
 class CarDesc(StatesGroup):
     text = State()
+
+
+class CarPrice(StatesGroup):
+    value = State()
 
 
 STATUS_ICON = {"free": "🟢", "rented": "🔵", "repair": "🔧"}
@@ -92,7 +96,7 @@ async def car_card(car_id: int, lang: str):
     lines = [
         f"<b>🚗 {escape(car['name'])}</b> · {escape(car['plate'])}",
         f"{tr(lang, 'Статус', 'Holati')}: {lbl(CAR_STATUS, car['status'], lang)}",
-        f"{tr(lang, 'Цена', 'Narxi')}: {money(car['price_per_day'], lang)} / {per_day}",
+        *car_prices_text(car, lang),
         f"{tr(lang, 'Залог', 'Garov')}: {money(car['deposit'], lang)}",
         f"{tr(lang, 'Коробка', 'Uzatmalar qutisi')}: {trans}",
         f"{tr(lang, 'Фото', 'Rasm')}: " + (tr(lang, "есть ✅", "bor ✅") if has_photo else tr(lang, "нет ❗", "yo'q ❗")),
@@ -127,6 +131,11 @@ async def car_card(car_id: int, lang: str):
             kb.button(text=lbl(CAR_STATUS, status, lang), callback_data=CarCB(action="status", id=car_id, value=status))
     for field in DOC_FIELDS:
         kb.button(text=f"📅 {lbl(DOC_FIELDS, field, lang)}", callback_data=CarCB(action="date", id=car_id, value=field))
+    kb.button(text=tr(lang, "💵 Цена/сутки", "💵 Kunlik narx"), callback_data=CarCB(action="price", id=car_id, value="day"))
+    kb.button(text=tr(lang, "📆 Цена/месяц", "📆 Oylik narx"), callback_data=CarCB(action="price", id=car_id, value="month"))
+    neg = car["price_negotiable"]
+    kb.button(text=("✅ " if neg else "▫️ ") + tr(lang, "Договорная", "Kelishilgan"),
+              callback_data=CarCB(action="nego", id=car_id))
     kb.button(text=tr(lang, "📷 Фото", "📷 Rasm"), callback_data=CarCB(action="photo", id=car_id))
     kb.button(text=tr(lang, "✏️ Описание", "✏️ Tavsif"), callback_data=CarCB(action="desc", id=car_id))
     next_trans = "manual" if car["transmission"] == "auto" else "auto"
@@ -135,7 +144,7 @@ async def car_card(car_id: int, lang: str):
     if active:
         kb.button(text=tr(lang, "📄 Открыть текущую аренду", "📄 Joriy ijarani ochish"),
                   callback_data=BookingCB(action="open", id=active["id"]))
-    kb.adjust(2, 3, 3, 1)
+    kb.adjust(2, 3, 3, 3, 1)
     return "\n".join(lines), kb.as_markup()
 
 
@@ -215,16 +224,20 @@ async def add_name(message: Message, state: FSMContext, lang: str):
 async def add_plate(message: Message, state: FSMContext, lang: str):
     await state.update_data(plate=message.text.strip().upper()[:20])
     await state.set_state(AddCar.price)
-    await message.answer(tr(lang, "Цена за сутки (сум)? Например: <code>350000</code>",
-                            "Bir kunlik narx (so'm)? Masalan: <code>350000</code>"), reply_markup=cancel_kb(lang))
+    await message.answer(tr(lang, "Цена за сутки (сум)? Например: <code>350000</code>\n"
+                                  "Если посуточно не сдаёте — напишите <code>0</code>. Цену за месяц и договорную "
+                                  "включите потом в карточке машины.",
+                            "Bir kunlik narx (so'm)? Masalan: <code>350000</code>\n"
+                            "Kunlik bermasangiz — <code>0</code> yozing. Oylik narx va kelishilgan narxni "
+                            "keyin mashina kartasida yoqasiz."), reply_markup=cancel_kb(lang))
 
 
 @router.message(AddCar.price, TEXT_INPUT)
 async def add_price(message: Message, state: FSMContext, lang: str):
     price = parse_amount(message.text)
-    if not price:
-        return await message.answer(tr(lang, "Введите цену цифрами, например <code>350000</code>",
-                                       "Narxni raqam bilan kiriting, masalan <code>350000</code>"))
+    if price is None:
+        return await message.answer(tr(lang, "Введите цену цифрами, например <code>350000</code> или <code>0</code>",
+                                       "Narxni raqam bilan kiriting, masalan <code>350000</code> yoki <code>0</code>"))
     await state.update_data(price=price)
     await state.set_state(AddCar.deposit)
     await message.answer(tr(lang, "Залог (сум)? Если без залога — напишите <code>0</code>",
@@ -308,3 +321,42 @@ async def desc_save(message: Message, state: FSMContext, lang: str):
     await state.clear()
     text, kb = await car_card(data["car_id"], lang)
     await message.answer(tr(lang, "✅ Описание сохранено\n\n", "✅ Tavsif saqlandi\n\n") + text, reply_markup=kb)
+
+
+# ---------- Цены: за сутки, за месяц, договорная ----------
+@router.callback_query(CarCB.filter(F.action == "price"))
+async def price_start(call: CallbackQuery, callback_data: CarCB, state: FSMContext, lang: str):
+    if callback_data.value not in ("day", "month"):
+        return await call.answer()
+    await state.set_state(CarPrice.value)
+    await state.update_data(car_id=callback_data.id, field=callback_data.value)
+    what = tr(lang, "за сутки", "kunlik") if callback_data.value == "day" else tr(lang, "за месяц", "oylik")
+    await call.message.answer(
+        tr(lang, f"Цена {what} (сум)? Например <code>9000000</code>.\n<code>0</code> — не сдавать так.",
+           f"{what.capitalize()} narx (so'm)? Masalan <code>9000000</code>.\n<code>0</code> — bunday bermaslik."),
+        reply_markup=cancel_kb(lang))
+    await call.answer()
+
+
+@router.message(CarPrice.value, TEXT_INPUT)
+async def price_save(message: Message, state: FSMContext, lang: str):
+    value = parse_amount(message.text)
+    if value is None:
+        return await message.answer(tr(lang, "Введите сумму цифрами или <code>0</code>",
+                                       "Summani raqam bilan yoki <code>0</code> kiriting"))
+    data = await state.get_data()
+    column = {"day": "price_per_day", "month": "price_per_month"}.get(data["field"])
+    if not column:
+        return await state.clear()
+    await execute(f"UPDATE cars SET {column} = ? WHERE id = ?", (value, data["car_id"]))
+    await state.clear()
+    text, kb = await car_card(data["car_id"], lang)
+    await message.answer(tr(lang, "✅ Цена сохранена\n\n", "✅ Narx saqlandi\n\n") + text, reply_markup=kb)
+
+
+@router.callback_query(CarCB.filter(F.action == "nego"))
+async def toggle_negotiable(call: CallbackQuery, callback_data: CarCB, lang: str):
+    await execute("UPDATE cars SET price_negotiable = 1 - price_negotiable WHERE id = ?", (callback_data.id,))
+    text, kb = await car_card(callback_data.id, lang)
+    await call.message.edit_text(text, reply_markup=kb)
+    await call.answer(tr(lang, "Сохранено", "Saqlandi"))

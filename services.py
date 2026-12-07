@@ -8,7 +8,7 @@ from html import escape
 from db import execute, fetchone, find_conflict, get_booking
 from i18n import tr
 from notify import send_to_client
-from utils import d, money, now_str, rent_days
+from utils import add_months, d, money, now_str, rent_days
 
 
 class ServiceError(Exception):
@@ -31,6 +31,9 @@ async def accept(booking_id: int, lang: str = "ru") -> str:
     b = await _booking(booking_id, lang)
     if b["status"] != "pending":
         raise ServiceError(tr(lang, "Эта бронь уже обработана", "Bu bron allaqachon ko'rib chiqilgan"))
+    if not b["total_price"]:
+        raise ServiceError(tr(lang, "Сначала укажите цену: кнопка «💵 Указать цену»",
+                              "Avval narxni kiriting: «💵 Narxni kiritish» tugmasi"))
     conflict = await find_conflict(b["car_id"], b["start_date"], b["end_date"], b["id"])
     if conflict:
         raise ServiceError(_busy_msg(conflict, lang))
@@ -158,14 +161,34 @@ async def extend(booking_id: int, days: int, lang: str = "ru") -> str:
     conflict = await find_conflict(b["car_id"], b["end_date"], new_end, b["id"])
     if conflict:
         raise ServiceError(_busy_msg(conflict, lang))
-    car = await fetchone("SELECT price_per_day FROM cars WHERE id = ?", (b["car_id"],))
-    extra = car["price_per_day"] * days
+    car = await fetchone("SELECT * FROM cars WHERE id = ?", (b["car_id"],))
+    day_price = car["price_per_day"] or (car["price_per_month"] // 30 if car["price_per_month"] else 0)
+    extra = day_price * days
     await execute("UPDATE bookings SET end_date = ?, total_price = total_price + ? WHERE id = ?",
                   (new_end, extra, b["id"]))
     await send_to_client(b["tg_id"], lambda cl: tr(
         cl, f"✅ Аренда продлена до {d(new_end)}.\nДоплата: {money(extra, cl)} — при встрече с владельцем.",
         f"✅ Ijara {d(new_end)} gacha uzaytirildi.\nQo'shimcha to'lov: {money(extra, cl)} — egasi bilan uchrashganda."))
-    return tr(lang, f"Продлено на {days} дн. (+{money(extra, lang)})", f"{days} kunga uzaytirildi (+{money(extra, lang)})")
+    res = tr(lang, f"Продлено на {days} дн. (+{money(extra, lang)})", f"{days} kunga uzaytirildi (+{money(extra, lang)})")
+    if not extra:
+        res += tr(lang, ". Цена договорная — укажите сумму кнопкой «💵 Изменить цену»",
+                  ". Narx kelishilgan — summani «💵 Narxni o'zgartirish» bilan kiriting")
+    return res
+
+
+async def set_price(booking_id: int, total: int, lang: str = "ru") -> str:
+    """Шавкат указывает или меняет сумму брони (договорная цена, скидка)."""
+    b = await _booking(booking_id, lang)
+    if b["status"] in ("rejected", "cancelled"):
+        raise ServiceError(tr(lang, "Бронь закрыта", "Bron yopilgan"))
+    if not total or total <= 0 or total > 10**11:
+        raise ServiceError(tr(lang, "Неверная сумма", "Noto'g'ri summa"))
+    await execute("UPDATE bookings SET total_price = ? WHERE id = ?", (total, b["id"]))
+    if b["status"] in ("confirmed", "active") and total != b["total_price"]:
+        await send_to_client(b["tg_id"], lambda cl: tr(
+            cl, f"💵 Сумма по брони #{b['id']} ({escape(b['car_name'])}): <b>{money(total, cl)}</b>",
+            f"💵 #{b['id']} bron ({escape(b['car_name'])}) summasi: <b>{money(total, cl)}</b>"))
+    return tr(lang, f"Цена: {money(total, lang)}", f"Narx: {money(total, lang)}")
 
 
 async def extend_refuse(booking_id: int, lang: str = "ru") -> str:
@@ -177,13 +200,20 @@ async def extend_refuse(booking_id: int, lang: str = "ru") -> str:
 
 
 async def create_booking(car_id: int, full_name: str, phone: str, start: str, end: str,
-                         total: int | None, deposit: int | None, comment: str = "", lang: str = "ru") -> int:
+                         total: int | None, deposit: int | None, comment: str = "", lang: str = "ru",
+                         rate_type: str = "day", months: int = 0) -> int:
     """Бронь, которую Шавкат вносит сам (клиент позвонил или пришёл)."""
     car = await fetchone("SELECT * FROM cars WHERE id = ?", (car_id,))
     if not car:
         raise ServiceError(tr(lang, "Машина не найдена", "Mashina topilmadi"))
     if not full_name.strip() or not phone.strip():
         raise ServiceError(tr(lang, "Укажите имя и телефон клиента", "Mijozning ismi va telefonini kiriting"))
+    if rate_type not in ("day", "month", "custom"):
+        rate_type = "day"
+    if rate_type == "month":
+        from datetime import date
+        months = max(int(months or 0), 1)
+        end = add_months(date.fromisoformat(start), months).isoformat() if start else end
     if not start or not end or end <= start:
         raise ServiceError(tr(lang, "Дата возврата должна быть позже даты получения",
                               "Qaytarish sanasi olish sanasidan keyin bo'lishi kerak"))
@@ -204,11 +234,19 @@ async def create_booking(car_id: int, full_name: str, phone: str, start: str, en
         if client["blacklisted"]:
             raise ServiceError(tr(lang, "Этот клиент в чёрном списке", "Bu mijoz qora ro'yxatda"))
     if total is None:
-        total = car["price_per_day"] * rent_days(start, end)
+        if rate_type == "month":
+            total = car["price_per_month"] * months
+        elif rate_type == "day":
+            total = car["price_per_day"] * rent_days(start, end)
+        else:
+            total = 0
+    if not total:
+        raise ServiceError(tr(lang, "Укажите сумму", "Summani kiriting"))
     if deposit is None:
         deposit = car["deposit"]
     return await execute(
         "INSERT INTO bookings (car_id, client_id, start_date, end_date, total_price, deposit, "
-        "status, comment, created_at) VALUES (?, ?, ?, ?, ?, ?, 'confirmed', ?, ?)",
-        (car_id, client_id, start, end, total, deposit, comment.strip()[:300] or None, now_str()),
+        "status, comment, rate_type, months, created_at) VALUES (?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?)",
+        (car_id, client_id, start, end, total, deposit, comment.strip()[:300] or None, rate_type,
+         months if rate_type == "month" else 0, now_str()),
     )

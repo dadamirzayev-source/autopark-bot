@@ -12,7 +12,7 @@ from admin.keyboards import BookingCB, ExtCB
 from config import ADMIN_IDS
 from db import execute, fetchone, find_bookings, get_booking
 from i18n import both, lang_of, tr
-from utils import BOOKING_STATUS, d, days_word, lbl, money, rent_days
+from utils import BOOKING_STATUS, d, days_word, lbl, money, rent_days, tariff_text
 
 from .dates import busy_ranges
 from .keyboards import BLUE, BTN_EXTEND, BTN_MY, RED, MyCB
@@ -31,14 +31,16 @@ def client_card(b: dict, lang: str) -> str:
         f"<b>{tr(lang, 'Бронь', 'Bron')} #{b['id']}</b> — {client_status(b['status'], lang)}",
         f"🚗 {escape(b['car_name'])}",
         f"📅 {d(b['start_date'])} — {d(b['end_date'])} ({rent_days(b['start_date'], b['end_date'])} {days_word(lang)})",
-        f"💵 {tr(lang, 'Сумма', 'Summa')}: {money(b['total_price'], lang)}",
+        f"🏷 {tr(lang, 'Тариф', 'Tarif')}: {tariff_text(b, lang)}",
+        f"💵 {tr(lang, 'Сумма', 'Summa')}: " + (money(b["total_price"], lang) if b["total_price"]
+                                                else tr(lang, "договорная, владелец назовёт", "kelishiladi, egasi aytadi")),
     ]
     left = b["total_price"] - b["paid"]
     paid_l = tr(lang, "Оплачено", "To'langan")
     left_l = tr(lang, "К оплате", "To'lanishi kerak")
     if b["paid"]:
         lines.append(f"✅ {paid_l}: {money(b['paid'], lang)}")
-    if left > 0 and b["status"] in ("pending", "confirmed", "active", "completed"):
+    if left > 0 and b["total_price"] and b["status"] in ("pending", "confirmed", "active", "completed"):
         lines.append(f"💳 {left_l}: {money(left, lang)}")
     if b["deposit"] and b["status"] in ("pending", "confirmed", "active"):
         lines.append(f"🔒 {tr(lang, 'Залог', 'Garov')}: {money(b['deposit'], lang)}")
@@ -176,8 +178,9 @@ async def extend_request(call: CallbackQuery, callback_data: MyCB, admin_bot: Bo
             msg += tr(lang, " Продлить не получится.", " Uzaytirib bo'lmaydi.")
         return await call.message.edit_text(msg)
 
-    car = await fetchone("SELECT price_per_day FROM cars WHERE id = ?", (b["car_id"],))
-    extra = car["price_per_day"] * days
+    car = await fetchone("SELECT * FROM cars WHERE id = ?", (b["car_id"],))
+    day_price = car["price_per_day"] or (car["price_per_month"] // 30 if car["price_per_month"] else 0)
+    extra = day_price * days
 
     for admin_id in ADMIN_IDS:
         al = await lang_of(admin_id)

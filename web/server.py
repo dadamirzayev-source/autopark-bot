@@ -293,6 +293,9 @@ class Panel:
         data = await req.json()
         return _json(await api.booking_action(int(req.match_info["id"]), str(data.get("action", "")), data, _lang(req)))
 
+    async def booking_price(self, req):
+        return _json(await api.booking_set_price(int(req.match_info["id"]), await req.json(), _lang(req)))
+
     async def booking_create(self, req):
         return _json(await api.booking_create(await req.json(), _lang(req)))
 
@@ -379,6 +382,7 @@ class Panel:
         r.add_get(r"/api/bookings/{id:\d+}", self.booking)
         r.add_post(r"/api/bookings/{id:\d+}/action", self.booking_action)
         r.add_post(r"/api/bookings/{id:\d+}/act", self.act)
+        r.add_post(r"/api/bookings/{id:\d+}/price", self.booking_price)
         r.add_get("/api/cars", self.cars)
         r.add_post("/api/cars", self.car_create)
         r.add_get(r"/api/cars/{id:\d+}", self.car)

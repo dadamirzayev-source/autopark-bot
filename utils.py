@@ -30,6 +30,12 @@ METHOD = {"cash": {"ru": "наличные", "uz": "naqd"}, "card": {"ru": "ка
 
 TRANSMISSION = {"auto": {"ru": "автомат", "uz": "avtomat"}, "manual": {"ru": "механика", "uz": "mexanika"}}
 
+RATE_TYPE = {
+    "day": {"ru": "посуточно", "uz": "kunlik"},
+    "month": {"ru": "помесячно", "uz": "oylik"},
+    "custom": {"ru": "договорная цена", "uz": "kelishilgan narx"},
+}
+
 DOC_FIELDS = {
     "insurance_until": {"ru": "Страховка", "uz": "Sug'urta"},
     "inspection_until": {"ru": "Техосмотр", "uz": "Texnik ko'rik"},
@@ -90,6 +96,48 @@ def parse_amount(text: str) -> int | None:
     return int(digits)
 
 
+def add_months(day: date, months: int) -> date:
+    """Тот же день через N месяцев (31 января + 1 мес. = 28/29 февраля)."""
+    import calendar
+    m = day.month - 1 + months
+    y, m = day.year + m // 12, m % 12 + 1
+    return date(y, m, min(day.day, calendar.monthrange(y, m)[1]))
+
+
+def car_rates(car: dict) -> list[str]:
+    """Какие тарифы есть у машины: day / month / custom."""
+    rates = []
+    if car.get("price_per_day"):
+        rates.append("day")
+    if car.get("price_per_month"):
+        rates.append("month")
+    if car.get("price_negotiable") or not rates:
+        rates.append("custom")
+    return rates
+
+
+def car_prices_text(car: dict, lang: str = "ru") -> list[str]:
+    """Строки с ценами машины для клиента и карточек."""
+    uz = lang == "uz"
+    out = []
+    if car.get("price_per_day"):
+        out.append(f"💵 {'Kunlik' if uz else 'Сутки'}: <b>{money(car['price_per_day'], lang)}</b>")
+    if car.get("price_per_month"):
+        out.append(f"📆 {'Oylik' if uz else 'Месяц'}: <b>{money(car['price_per_month'], lang)}</b>")
+    if car.get("price_negotiable") or not out:
+        out.append("🤝 " + ("Narx kelishiladi" if uz else "Цена договорная"))
+    return out
+
+
+def tariff_text(b: dict, lang: str = "ru") -> str:
+    """«помесячно, 2 мес.» / «посуточно» / «договорная цена»."""
+    rt = b.get("rate_type") or "day"
+    text = lbl(RATE_TYPE, rt, lang)
+    if rt == "month" and b.get("months"):
+        text += f", {b['months']} {'oy' if lang == 'uz' else 'мес.'}"
+    return text
+
+
 def rent_days(start: str, end: str) -> int:
     return max((date.fromisoformat(end) - date.fromisoformat(start)).days, 1)
 
@@ -133,7 +181,9 @@ def booking_card(b: dict, lang: str = "ru") -> str:
         f"📅 {d(b['start_date'])} — {d(b['end_date'])} "
         f"({rent_days(b['start_date'], b['end_date'])} {days_word(lang)})",
         "",
-        f"💵 {'Summa' if uz else 'Сумма'}: {money(b['total_price'], lang)}",
+        f"🏷 {'Tarif' if uz else 'Тариф'}: {tariff_text(b, lang)}",
+        f"💵 {'Summa' if uz else 'Сумма'}: " + (money(b['total_price'], lang) if b['total_price']
+            else ("<b>belgilanmagan</b> — narxni kiriting" if uz else "<b>не указана</b> — укажите цену")),
         f"✅ {"To'langan" if uz else "Оплачено"}: {money(b['paid'], lang)}",
     ]
     if debt > 0:

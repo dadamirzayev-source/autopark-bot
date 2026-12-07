@@ -405,13 +405,19 @@ function statusTag(b) {
 function bookingItem(b, amount) {
   const right = amount !== undefined ? `<div>${money(amount)}</div>`
     : (b.debt > 0 && ["active", "completed"].includes(b.status)
-      ? `<div class="red">${T("долг", "qarz")} ${money(b.debt)}</div>` : `<div>${money(b.total)}</div>`);
+      ? `<div class="red">${T("долг", "qarz")} ${money(b.debt)}</div>`
+      : (b.total ? `<div>${money(b.total)}</div>` : `<div class="red">${T("цена?", "narx?")}</div>`));
   return `<div class="item" data-booking="${b.id}">
     <div class="main"><div class="t">${esc(b.car_name)} · ${esc(b.client_name)}</div>
     <div class="s">#${b.id} · ${dm(b.start_date)}–${dm(b.end_date)} · ${b.days} ${daysW()}</div></div>
     <div class="r">${statusTag(b)}${right}</div></div>`;
 }
 
+function carPriceShort(c) {
+  if (c.price) return `${money(c.price)}/${T("сут", "kun")}`;
+  if (c.price_month) return `${money(c.price_month)}/${T("мес", "oy")}`;
+  return T("договорная", "kelishilgan");
+}
 function carStatusTag(c) { return `<span class="tag t-${c.status}">${esc(noIcon(c.status_text))}</span>`; }
 
 /* клики по элементам списков */
@@ -600,7 +606,7 @@ RENDER.cars = async () => {
   $("#main").innerHTML = x.items.length ? `<div class="list">${x.items.map(c => `
     <div class="item" data-car="${c.id}">
       ${c.photo ? `<img class="thumb" src="${fileUrl(c.photo)}&v=${Date.now() % 1e6}" alt="">` : `<div class="thumb">${ICON.car}</div>`}
-      <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.plate)} · ${money(c.price)}/${T("сут", "kun")}${c.warnings.length ? " · ⚠️" : ""}</div></div>
+      <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${esc(c.plate)} · ${carPriceShort(c)}${c.warnings.length ? " · ⚠️" : ""}</div></div>
       <div class="r">${carStatusTag(c)}</div></div>`).join("")}</div>`
     : `<div class="empty">${T("Машин пока нет. Добавьте первую.", "Hozircha mashina yo'q. Birinchisini qo'shing.")}</div>`;
   fab(T("+ Машина", "+ Mashina"), () => carForm(null));
@@ -733,6 +739,9 @@ function renderBooking(body, b) {
   if (st === "pending") acts.push(`<div class="btns2" style="margin-bottom:8px"><button class="btn green" data-a="accept">✅ ${T("Принять", "Qabul qilish")}</button><button class="btn red" data-a="reject">❌ ${T("Отклонить", "Rad etish")}</button></div>`);
   if (st === "confirmed") acts.push(`<button class="btn dark" data-a="issue">🔑 ${T("Выдать машину", "Mashinani berish")}</button>`);
   if (st === "active") acts.push(`<button class="btn dark" data-a="return">🏁 ${T("Принять машину обратно", "Mashinani qaytarib olish")}</button>`);
+  if (["pending", "confirmed", "active"].includes(st)) acts.push(b.total
+    ? `<button class="btn" data-a="price">✏️ ${T("Изменить цену", "Narxni o'zgartirish")}</button>`
+    : `<button class="btn dark" data-a="price">💵 ${T("Указать цену", "Narxni kiritish")}</button>`);
   if (["confirmed", "active", "completed"].includes(st) && b.debt > 0) acts.push(`<button class="btn primary" data-a="pay">💵 ${T("Записать оплату", "To'lovni yozish")}</button>`);
   if (["confirmed", "active"].includes(st) && b.deposit_status === "none" && b.deposit > 0) acts.push(`<button class="btn" data-a="deposit_in">🔒 ${T("Залог принят", "Garov olindi")}</button>`);
   if (b.deposit_held > 0 && ["active", "completed", "cancelled"].includes(st)) acts.push(`<button class="btn" data-a="deposit_out">↩️ ${T("Вернуть залог", "Garovni qaytarish")} ${money(b.deposit_held)}</button>`);
@@ -755,6 +764,7 @@ function renderBooking(body, b) {
       <div class="muted">${esc(b.plate)}</div><div class="sep"></div>
       <div class="row"><span>${T("Даты", "Sanalar")}</span><b>${d(b.start_date)} — ${d(b.end_date)}</b></div>
       <div class="row"><span>${T("Срок", "Muddat")}</span><b>${b.days} ${daysW()}</b></div>
+      <div class="row"><span>${T("Тариф", "Tarif")}</span><b>${esc(b.tariff)}</b></div>
       ${b.comment ? `<div class="row"><span>${T("Комментарий", "Izoh")}</span><b>${esc(b.comment)}</b></div>` : ""}
     </div>
     <div class="card">
@@ -767,7 +777,7 @@ function renderBooking(body, b) {
       ${docs(b.client_id, b.has_passport, b.has_license)}
     </div>
     <div class="card"><h2>${T("Деньги", "Pul")}</h2>
-      <div class="row"><span>${T("Сумма", "Summa")}</span><b>${money(b.total)}</b></div>
+      <div class="row"><span>${T("Сумма", "Summa")}</span><b>${b.total ? money(b.total) : `<span class="red">${T("не указана", "kiritilmagan")}</span>`}</b></div>
       <div class="row"><span>${T("Оплачено", "To'langan")}</span><b class="green">${money(b.paid)}</b></div>
       ${b.debt > 0 ? `<div class="row"><span>${["active", "completed"].includes(st) ? T("Долг", "Qarz") : T("К оплате", "To'lanishi kerak")}</span><b class="red">${money(b.debt)}</b></div>` : ""}
       ${b.deposit ? `<div class="row"><span>${T("Залог", "Garov")} ${money(b.deposit)}</span><b>${esc(b.deposit_status_text)}</b></div>` : ""}
@@ -782,6 +792,7 @@ function renderBooking(body, b) {
 async function bookingAction(body, b, a) {
   if (a === "issue" || a === "return") return actForm(body, b, a);
   if (a === "pay" || a === "deposit_in") return payForm(body, b, a);
+  if (a === "price") return priceForm(body, b);
   if (a === "msg") return messageForm(b.client_id, b.client_name);
   const q = {
     accept: T("Подтвердить бронь? Клиенту придёт сообщение.", "Bronni tasdiqlaysizmi? Mijozga xabar boradi."),
@@ -812,6 +823,25 @@ function payForm(parentBody, b, kind) {
     try {
       const r = await api(`/api/bookings/${b.id}/action`, {method: "POST",
         json: {action: kind, method, amount: $("#pa", body).value.replace(/\D/g, "")}});
+      toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
+    } catch (err) { fail(err); e.target.disabled = false; }
+  };
+}
+
+function priceForm(parentBody, b) {
+  const body = openSheet(T("Цена брони", "Bron narxi"), `
+    <div class="card"><div class="muted">${T("Бронь", "Bron")} #${b.id} · ${esc(b.car_name)} · ${esc(b.tariff)}<br>
+      ${d(b.start_date)} — ${d(b.end_date)}</div></div>
+    <label class="f"><span>${T("Сумма за весь срок", "Butun muddat uchun summa")}, ${T("сум", "so'm")}</span>
+      <input class="in" id="pz" inputmode="numeric" value="${b.total || ""}"></label>
+    <p class="muted" style="font-size:13px">${T("Если бронь уже подтверждена, клиенту придёт сообщение с новой суммой.",
+      "Bron tasdiqlangan bo'lsa, mijozga yangi summa haqida xabar boradi.")}</p>
+    <button class="btn primary" id="psv">${T("Сохранить", "Saqlash")}</button>`);
+  moneyInput($("#pz", body));
+  $("#psv", body).onclick = async e => {
+    e.target.disabled = true;
+    try {
+      const r = await api(`/api/bookings/${b.id}/price`, {method: "POST", json: {amount: $("#pz", body).value.replace(/\D/g, "")}});
       toast(r.message); closeSheet(); renderBooking(parentBody, r.booking);
     } catch (err) { fail(err); e.target.disabled = false; }
   };
@@ -866,34 +896,64 @@ function messageForm(clientId, name) {
   };
 }
 
+function addMonths(iso, n) {
+  const [y, m, dd] = iso.split("-").map(Number);
+  const last = new Date(y, m - 1 + n + 1, 0).getDate();
+  const r = new Date(y, m - 1 + n, Math.min(dd, last));
+  return `${r.getFullYear()}-${String(r.getMonth() + 1).padStart(2, "0")}-${String(r.getDate()).padStart(2, "0")}`;
+}
 function newBookingForm() {
   const cars = META.cars.filter(c => c.status !== "repair");
   if (!cars.length) return toast(T("Сначала добавьте машину", "Avval mashina qo'shing"), true);
   const t = META.today;
   const body = openSheet(T("Новая бронь", "Yangi bron"), `
-    <label class="f"><span>${T("Машина", "Mashina")}</span><select class="in" id="nc">${cars.map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(c.plate)} · ${num(c.price)}/${T("сут", "kun")}</option>`).join("")}</select></label>
+    <label class="f"><span>${T("Машина", "Mashina")}</span><select class="in" id="nc">${cars.map(c => `<option value="${c.id}">${esc(c.name)} · ${esc(c.plate)} · ${carPriceShort(c)}</option>`).join("")}</select></label>
+    <label class="f"><span>${T("Тариф", "Tarif")}</span><div class="seg" id="nrt">
+      <button data-r="day">💵 ${T("Сутки", "Kunlik")}</button><button data-r="month">📆 ${T("Месяц", "Oylik")}</button>
+      <button data-r="custom">🤝 ${T("Договорная", "Kelishilgan")}</button></div></label>
     <label class="f"><span>${T("Имя клиента", "Mijoz ismi")}</span><input class="in" id="nn"></label>
     <label class="f"><span>${T("Телефон", "Telefon")}</span><input class="in" id="np" inputmode="tel" value="+998 "></label>
     <div class="btns2"><label class="f"><span>${T("Получение", "Olish")}</span><input class="in" type="date" id="ns" value="${t}" min="${t}"></label>
-    <label class="f"><span>${T("Возврат", "Qaytarish")}</span><input class="in" type="date" id="ne" min="${t}"></label></div>
-    <label class="f"><span>${T("Сумма", "Summa")}, ${T("сум", "so'm")}</span><input class="in" id="nt" inputmode="numeric"></label>
+    <label class="f" id="neWrap"><span>${T("Возврат", "Qaytarish")}</span><input class="in" type="date" id="ne" min="${t}"></label>
+    <label class="f hidden" id="nmWrap"><span>${T("Месяцев", "Oylar")}</span><select class="in" id="nmo">${[1,2,3,4,5,6,9,12].map(m => `<option value="${m}">${m}</option>`).join("")}</select></label></div>
+    <div class="muted hidden" id="nEnd" style="margin:-6px 0 12px"></div>
+    <label class="f"><span>${T("Сумма за весь срок", "Butun muddat uchun summa")}, ${T("сум", "so'm")}</span><input class="in" id="nt" inputmode="numeric"></label>
     <label class="f"><span>${T("Залог", "Garov")}, ${T("сум", "so'm")}</span><input class="in" id="nd" inputmode="numeric"></label>
     <label class="f"><span>${T("Комментарий", "Izoh")}</span><input class="in" id="nm"></label>
     <button class="btn primary" id="nsave">${T("Создать бронь", "Bron yaratish")}</button>`);
-  const calc = () => {
-    const c = cars.find(x => x.id == $("#nc", body).value);
-    const s = $("#ns", body).value, e = $("#ne", body).value;
-    $("#nd", body).value = c.deposit;
-    if (s && e && e > s) $("#nt", body).value = Math.round((new Date(e) - new Date(s)) / 864e5) * c.price;
+  let rate = "day";
+  const car = () => cars.find(x => x.id == $("#nc", body).value);
+  const setRate = r => {
+    rate = r;
+    $("#nrt", body).querySelectorAll("button").forEach(y => y.classList.toggle("on", y.dataset.r === r));
+    $("#neWrap", body).classList.toggle("hidden", r === "month");
+    $("#nmWrap", body).classList.toggle("hidden", r !== "month");
+    $("#nEnd", body).classList.toggle("hidden", r !== "month");
   };
-  ["#nc", "#ns", "#ne"].forEach(s => $(s, body).onchange = calc);
-  calc();
+  const calc = () => {
+    const c = car(), s = $("#ns", body).value, e = $("#ne", body).value;
+    $("#nd", body).value = c.deposit;
+    if (rate === "month") {
+      const m = +$("#nmo", body).value;
+      if (s) $("#nEnd", body).textContent = T("Возврат: ", "Qaytarish: ") + d(addMonths(s, m));
+      $("#nt", body).value = c.price_month ? m * c.price_month : "";
+    } else if (rate === "day") {
+      $("#nt", body).value = s && e && e > s && c.price ? Math.round((new Date(e) - new Date(s)) / 864e5) * c.price : "";
+    } else $("#nt", body).value = "";
+  };
+  const pickDefaultRate = () => { const c = car(); setRate(c.price ? "day" : c.price_month ? "month" : "custom"); calc(); };
+  $("#nrt", body).onclick = e => { const x = e.target.closest("button"); if (x) { setRate(x.dataset.r); calc(); } };
+  $("#nc", body).onchange = pickDefaultRate;
+  ["#ns", "#ne", "#nmo"].forEach(sel => $(sel, body).onchange = calc);
+  pickDefaultRate();
   $("#nsave", body).onclick = async e => {
     e.target.disabled = true;
     try {
       const r = await api("/api/bookings", {method: "POST", json: {
-        car_id: $("#nc", body).value, name: $("#nn", body).value, phone: $("#np", body).value,
-        start: $("#ns", body).value, end: $("#ne", body).value, total: $("#nt", body).value.replace(/\D/g, ""),
+        car_id: $("#nc", body).value, name: $("#nn", body).value, phone: $("#np", body).value, rate_type: rate,
+        months: rate === "month" ? $("#nmo", body).value : 0,
+        start: $("#ns", body).value, end: rate === "month" ? "" : $("#ne", body).value,
+        total: $("#nt", body).value.replace(/\D/g, ""),
         deposit: $("#nd", body).value.replace(/\D/g, ""), comment: $("#nm", body).value}});
       toast(r.message); closeSheet().then(() => openBooking(r.booking.id));
     } catch (err) { fail(err); e.target.disabled = false; }
@@ -916,7 +976,9 @@ function renderCar(body, c) {
       <div class="muted">${esc(c.plate)}${c.transmission ? " · " + esc(META.transmission[c.transmission]) : ""}</div>
       ${c.description ? `<div style="margin-top:6px">${esc(c.description)}</div>` : ""}
       <div class="sep"></div>
-      <div class="row"><span>${T("Цена", "Narxi")}</span><b>${money(c.price)} / ${T("сутки", "kun")}</b></div>
+      ${c.price ? `<div class="row"><span>${T("Цена за сутки", "Kunlik narx")}</span><b>${money(c.price)}</b></div>` : ""}
+      ${c.price_month ? `<div class="row"><span>${T("Цена за месяц", "Oylik narx")}</span><b>${money(c.price_month)}</b></div>` : ""}
+      ${c.negotiable || (!c.price && !c.price_month) ? `<div class="row"><span>🤝 ${T("Договорная цена", "Kelishilgan narx")}</span><b>${T("да", "ha")}</b></div>` : ""}
       <div class="row"><span>${T("Залог", "Garov")}</span><b>${money(c.deposit)}</b></div>
       ${Object.entries(META.doc_fields).map(([k, t]) => `<div class="row"><span>${esc(t)}</span><b>${T("до ", "")}${d(c[k])}${T("", " gacha")}</b></div>`).join("")}
       ${c.warnings.map(w => `<div class="red" style="margin-top:4px">${esc(w)}</div>`).join("")}
@@ -951,22 +1013,29 @@ function renderCar(body, c) {
 }
 
 function carForm(c, parentBody) {
-  const v = c || {name: "", plate: "", price: "", deposit: 0, transmission: "", description: "", status: "free",
+  const v = c || {name: "", plate: "", price: "", price_month: "", negotiable: false, deposit: 0, transmission: "", description: "", status: "free",
     insurance_until: "", inspection_until: "", service_until: ""};
   const body = openSheet(c ? T("Изменить машину", "Mashinani o'zgartirish") : T("Новая машина", "Yangi mashina"), `
     <label class="f"><span>${T("Название", "Nomi")}</span><input class="in" id="fn" value="${esc(v.name)}" placeholder="Chevrolet Cobalt"></label>
     <label class="f"><span>${T("Госномер", "Davlat raqami")}</span><input class="in" id="fp" value="${esc(v.plate)}" placeholder="01 A 123 BC"></label>
-    <div class="btns2"><label class="f"><span>${T("Цена за сутки", "Kunlik narx")}</span><input class="in" id="fpr" inputmode="numeric" value="${v.price}"></label>
+    <div class="btns2"><label class="f"><span>${T("Цена за сутки", "Kunlik narx")}</span><input class="in" id="fpr" inputmode="numeric" value="${v.price || ""}" placeholder="0"></label>
+    <label class="f"><span>${T("Цена за месяц", "Oylik narx")}</span><input class="in" id="fpm" inputmode="numeric" value="${v.price_month || ""}" placeholder="0"></label></div>
+    <label class="f"><span>${T("Договорная цена", "Kelishilgan narx")}</span><div class="seg" id="fng">
+      <button data-n="1" class="${v.negotiable ? "on" : ""}">🤝 ${T("Можно", "Mumkin")}</button>
+      <button data-n="0" class="${v.negotiable ? "" : "on"}">${T("Нет", "Yo'q")}</button></div></label>
+    <div class="btns2">
     <label class="f"><span>${T("Залог", "Garov")}</span><input class="in" id="fd" inputmode="numeric" value="${v.deposit}"></label></div>
     <label class="f"><span>${T("Коробка", "Uzatmalar qutisi")}</span><div class="seg" id="ft">${Object.entries(META.transmission).map(([k, t]) =>
       `<button data-t="${k}" class="${k === v.transmission ? "on" : ""}">${esc(t)}</button>`).join("")}</div></label>
     <label class="f"><span>${T("Описание для клиентов", "Mijozlar uchun tavsif")}</span><textarea class="in" id="fds" placeholder="${T("2023 год, кондиционер, расход 7 л/100 км", "2023-yil, konditsioner, 100 km ga 7 l")}">${esc(v.description)}</textarea></label>
     ${Object.entries(META.doc_fields).map(([k, t]) => `<label class="f"><span>${esc(t)}${T(" до", " (gacha)")}</span><input class="in" type="date" id="f_${k}" value="${v[k] || ""}"></label>`).join("")}
     <button class="btn primary" id="fsave">${T("Сохранить", "Saqlash")}</button>`);
-  let trans = v.transmission;
+  let trans = v.transmission, nego = !!v.negotiable;
   segPick($("#ft", body), "t", x => trans = x);
+  segPick($("#fng", body), "n", x => nego = x === "1");
   $("#fsave", body).onclick = async e => {
     const data = {name: $("#fn", body).value, plate: $("#fp", body).value, price: $("#fpr", body).value.replace(/\D/g, ""),
+      price_month: $("#fpm", body).value.replace(/\D/g, ""), negotiable: nego,
       deposit: $("#fd", body).value.replace(/\D/g, "") || 0, transmission: trans, description: $("#fds", body).value, status: v.status};
     Object.keys(META.doc_fields).forEach(k => data[k] = $("#f_" + k, body).value);
     e.target.disabled = true;

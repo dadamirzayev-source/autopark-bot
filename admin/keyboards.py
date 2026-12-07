@@ -107,6 +107,12 @@ def booking_kb(b: dict, lang: str = "ru"):
     if s == "active":
         kb.button(text=tr(lang, "🏁 Машина возвращена", "🏁 Mashina qaytarildi"),
                   callback_data=BookingCB(action="return", id=i), style="primary")
+    if s in ("pending", "confirmed", "active"):
+        if not b["total_price"]:
+            kb.button(text=tr(lang, "💵 Указать цену", "💵 Narxni kiritish"), callback_data=BookingCB(action="price", id=i),
+                      style="primary")
+        else:
+            kb.button(text=tr(lang, "✏️ Изменить цену", "✏️ Narxni o'zgartirish"), callback_data=BookingCB(action="price", id=i))
     if s in ("confirmed", "active", "completed") and debt > 0:
         kb.button(text=tr(lang, "💵 Записать оплату", "💵 To'lovni yozish"),
                   callback_data=PayCB(action="start", id=i, kind="rent"))
