@@ -61,7 +61,7 @@ async def login_answer(call: CallbackQuery, callback_data: LoginCB, lang: str):
 
 async def app_text_kb(lang: str):
     devices = await fetchall("SELECT * FROM sessions WHERE status = 'ok' ORDER BY id DESC")
-    lines = [tr(lang, "<b>📱 Приложение</b>", "<b>📱 Ilova</b>"), ""]
+    lines = [tr(lang, "<b>📱 Приложение RentCar</b>", "<b>📱 RentCar ilovasi</b>"), ""]
     if PANEL_URL:
         lines.append(f"{tr(lang, 'Адрес', 'Manzil')}: {escape(PANEL_URL)}")
     else:

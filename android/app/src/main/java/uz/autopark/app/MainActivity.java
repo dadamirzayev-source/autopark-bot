@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Color.parseColor("#111827"));
+        getWindow().setStatusBarColor(Color.parseColor("#0a2a68"));
         prefs = getSharedPreferences("autopark", MODE_PRIVATE);
 
         web = new WebView(this);

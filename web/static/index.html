@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a2a68">
-<title>Avtopark · Автопарк</title>
+<title>RentCar</title>
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="icon" href="/static/icon-192.png">
 <style>
@@ -207,6 +207,7 @@ textarea.in{min-height:80px;resize:vertical}
 .login{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center;
   color:#fff;background:linear-gradient(160deg,#0a2a68 0%,#0f3f99 50%,#1d6be0 100%)}
 .login .logo{width:96px;height:96px;border-radius:28px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+.login .logo-img{width:128px;height:128px;border-radius:30px;margin-bottom:18px;box-shadow:0 12px 34px rgba(0,0,0,.35)}
 .login .logo svg.ic{width:56px;height:56px;stroke-width:1.6}
 .login h1{margin:0 0 8px;font-size:28px;font-weight:800}
 .login p{color:#dbe6ff;max-width:330px}
@@ -407,7 +408,7 @@ function showLangPicker(after) {
   const el = $("#login");
   $("#app").classList.add("hidden");
   el.classList.remove("hidden");
-  el.innerHTML = `<div class="logo">${ICON.car}</div><h1>Avtopark · Автопарк</h1>
+  el.innerHTML = `<img class="logo-img" src="/static/icon-512.png" alt="RentCar"><h1>RentCar</h1>
     <p>Tilni tanlang<br>Выберите язык</p>
     <button class="btn primary" data-l="uz">🇺🇿 O'zbekcha</button>
     <button class="btn primary" data-l="ru">🇷🇺 Русский</button>`;
@@ -440,7 +441,7 @@ async function showLogin(state = "none") {
     }, 2000);
     return;
   }
-  el.innerHTML = `<div class="logo">${ICON.car}</div><h1>${T("Автопарк", "Avtopark")}</h1>
+  el.innerHTML = `<img class="logo-img" src="/static/icon-512.png" alt="RentCar"><h1>RentCar</h1>
     <p>${state === "denied" ? T("⛔ Вход запрещён.", "⛔ Kirish taqiqlandi.")
       : T("Управление автопарком: брони, машины, деньги.", "Avtoparkni boshqarish: bronlar, mashinalar, pul.")}</p>
     <p>${T("Нажмите «Войти» — в Telegram придёт запрос на подтверждение.",
