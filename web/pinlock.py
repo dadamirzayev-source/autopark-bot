@@ -24,6 +24,9 @@ SESSION_EXTRA_COLUMNS = {
     "bio_hash": "TEXT",
     "pin_fails": "INTEGER NOT NULL DEFAULT 0",
     "unlocked_at": "TEXT",
+    "wa_id": "TEXT",
+    "wa_pub": "TEXT",
+    "wa_count": "INTEGER NOT NULL DEFAULT 0",
 }
 
 
@@ -107,6 +110,10 @@ async def check_bio(s: dict, key: str) -> bool:
         await execute("UPDATE sessions SET pin_fails = 0, unlocked_at = ? WHERE id = ?", (_ts(_now()), s["id"]))
         return True
     return False
+
+
+async def unlock_now(s: dict):
+    await execute("UPDATE sessions SET pin_fails = 0, unlocked_at = ? WHERE id = ?", (_ts(_now()), s["id"]))
 
 
 async def lock(s: dict):

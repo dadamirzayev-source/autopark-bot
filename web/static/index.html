@@ -494,7 +494,8 @@ async function showLogin(state = "none") {
 }
 
 async function start() {
-  try { const s0 = await api("/api/session"); SERVER_BIO = !!s0.bio; } catch (e) {}
+  try { const s0 = await api("/api/session"); SERVER_BIO = !!s0.bio; WA_ID = s0.wa || ""; } catch (e) {}
+  try { sessionStorage.setItem("ap_open", "1"); } catch (e) {}
   $("#login").classList.add("hidden");
   $("#app").classList.remove("hidden");
   applyChrome();
@@ -1232,6 +1233,53 @@ function renderClient(body, c) {
 
 /* ============ PIN-код и отпечаток ============ */
 let SERVER_BIO = false;
+/* Отпечаток / Face ID в браузере (iPhone Safari, Chrome) — WebAuthn */
+let WA_ID = "", WEB_BIO = false, waOpts = null;
+async function detectWebBio() {
+  if (window.Android || !window.PublicKeyCredential || !window.isSecureContext) return false;
+  try { return !!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; }
+}
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = x => Uint8Array.from(atob(x.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((x.length + 3) % 4)), c => c.charCodeAt(0));
+const waCancelled = e => e && (e.name === "NotAllowedError" || e.name === "AbortError");
+/* Задание с сервера берём заранее: iPhone показывает Face ID только сразу после нажатия */
+async function waPrefetch(kind) {
+  waOpts = null;
+  try { waOpts = {kind, at: Date.now(), o: await api(kind === "reg" ? "/api/wa/register_options" : "/api/wa/login_options", {method: "POST"})}; }
+  catch (e) {}
+  return waOpts;
+}
+async function waTake(kind) {
+  const x = waOpts && waOpts.kind === kind && Date.now() - waOpts.at < 100000 ? waOpts : await waPrefetch(kind);
+  waOpts = null;
+  if (!x) throw new Error(T("Нет связи с сервером", "Server bilan aloqa yo'q"));
+  return x.o;
+}
+async function waEnroll() {
+  const o = await waTake("reg");
+  const cred = await navigator.credentials.create({publicKey: {
+    challenge: unb64u(o.challenge), rp: {id: o.rp_id, name: "RentCar"},
+    user: {id: unb64u(o.user_id), name: "RentCar", displayName: "RentCar"},
+    pubKeyCredParams: [{type: "public-key", alg: -7}],
+    authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged"},
+    timeout: 60000, attestation: "none"}});
+  const r = cred.response;
+  const pk = r.getPublicKey && r.getPublicKey();
+  if (!pk || !r.getAuthenticatorData) throw new Error(T("Обновите телефон: нужен iOS 16+ или свежий Chrome", "Telefonni yangilang: iOS 16+ yoki yangi Chrome kerak"));
+  const x = await api("/api/wa/register", {method: "POST", json: {id: cred.id, clientDataJSON: b64u(r.clientDataJSON),
+    authenticatorData: b64u(r.getAuthenticatorData()), publicKey: b64u(pk), alg: r.getPublicKeyAlgorithm ? r.getPublicKeyAlgorithm() : -7}});
+  WA_ID = x.id;
+}
+async function waUnlock() {
+  const o = await waTake("get");
+  const a = await navigator.credentials.get({publicKey: {challenge: unb64u(o.challenge), rpId: o.rp_id,
+    allowCredentials: [{type: "public-key", id: unb64u(o.id), transports: ["internal"]}],
+    userVerification: "required", timeout: 60000}});
+  const r = a.response;
+  await api("/api/wa/login", {method: "POST", json: {id: a.id, clientDataJSON: b64u(r.clientDataJSON),
+    authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature)}});
+}
+const bioName = () => /iPhone|iPad|Mac/.test(navigator.userAgent) ? "Face ID / Touch ID" : T("отпечатку / лицу", "barmoq izi / yuz");
 const bioAvail = () => { try { return !!(window.Android && Android.bioAvailable && Android.bioAvailable()); } catch (e) { return false; } };
 const bioSaved = () => { try { return !!(window.Android && Android.hasBioKey && Android.hasBioKey()); } catch (e) { return false; } };
 function clearBio() { try { if (window.Android && Android.clearBio) Android.clearBio(); } catch (e) {} }
@@ -1247,7 +1295,10 @@ function showPin(mode) {
   el.classList.add("pinscr");
   let step = mode === "change" ? "old" : (mode === "setup" ? "new" : "unlock");
   let entered = "", first = "", oldPin = "", busy = false;
-  const useBio = mode === "unlock" && SERVER_BIO && bioAvail() && bioSaved();
+  const nativeBio = mode === "unlock" && SERVER_BIO && bioAvail() && bioSaved();
+  const webBio = mode === "unlock" && !nativeBio && WEB_BIO && !!WA_ID;
+  const useBio = nativeBio || webBio;
+  if (webBio) waPrefetch("get");
   const titles = () => ({
     unlock: T("Введите PIN-код", "PIN-kodni kiriting"),
     old: T("Введите текущий PIN", "Joriy PIN-kodni kiriting"),
@@ -1288,11 +1339,17 @@ function showPin(mode) {
         const r = await api("/api/pin/set", {method: "POST", json: {pin: entered, old: oldPin}});
         clearBio(); SERVER_BIO = true;
         toast(r.message);
-        if (bioAvail() && await confirmBox(T("Включить вход по отпечатку пальца или лицу?", "Barmoq izi yoki yuz orqali kirishni yoqasizmi?"),
+        if (!window.Android && WEB_BIO && !WA_ID) {
+          waPrefetch("reg");
+          if (await confirmBox(T(`Включить вход по ${bioName()}?`, `${bioName()} orqali kirishni yoqasizmi?`), T("Включить", "Yoqish"))) {
+            try { await waEnroll(); toast(T("Вход по отпечатку включён", "Barmoq izi bilan kirish yoqildi")); }
+            catch (e) { if (!waCancelled(e)) toast(e.message, true); }
+          }
+        } else if (bioAvail() && await confirmBox(T("Включить вход по отпечатку пальца или лицу?", "Barmoq izi yoki yuz orqali kirishni yoqasizmi?"),
                                            T("Включить", "Yoqish"))) {
           await new Promise(res => {
-            window.onBioEnroll = ok => { toast(ok ? T("Вход по отпечатку включён", "Barmoq izi bilan kirish yoqildi")
-                                                  : T("Не получилось — входите по PIN", "Bo'lmadi — PIN bilan kiring"), !ok); res(); };
+            window.onBioEnroll = (ok, why) => { toast(ok ? T("Вход по отпечатку включён", "Barmoq izi bilan kirish yoqildi")
+                                                  : T("Не получилось — входите по PIN", "Bo'lmadi — PIN bilan kiring") + (why ? ` (${why})` : ""), !ok); res(); };
             Android.bioEnroll(r.bio_key, T("Вход в RentCar", "RentCar ga kirish"), T("Отмена", "Bekor qilish"));
           });
         }
@@ -1305,6 +1362,15 @@ function showPin(mode) {
     } finally { busy = false; }
   }
   function bio() {
+    if (webBio) {
+      busy = true;
+      waUnlock().then(done).catch(e => {
+        if (e instanceof AuthError) return;
+        if (waCancelled(e)) { $("#pinErr").textContent = ""; waPrefetch("get"); return; }
+        error(e.message); waPrefetch("get");
+      }).finally(() => { busy = false; });
+      return;
+    }
     window.onBio = async key => {
       if (!key) return;
       try { await api("/api/pin/bio", {method: "POST", json: {key}}); done(); }
@@ -1351,13 +1417,19 @@ function openSettings() {
   const body = openSheet(T("Настройки", "Sozlamalar"), "");
   const render = () => {
     const inApp = !!window.Android;
-    const avail = bioAvail(), on = bioSaved() && SERVER_BIO;
+    const avail = inApp ? bioAvail() : WEB_BIO, on = inApp ? bioSaved() && SERVER_BIO : !!WA_ID;
     let bioSub, bioCtl = "";
-    if (!inApp) bioSub = T("Работает только в приложении RentCar (APK), не в браузере.", "Faqat RentCar ilovasida (APK) ishlaydi, brauzerda emas.");
+    if (!inApp && !avail) bioSub = /iPhone|iPad/.test(navigator.userAgent)
+      ? T("Откройте панель в Safari (iOS 16 или новее) и включите Face ID / Touch ID с код-паролем в настройках iPhone.",
+          "Panelni Safari'da oching (iOS 16 yoki yangi) va iPhone sozlamalarida Face ID / Touch ID ni yoqing.")
+      : T("Этот браузер не поддерживает вход по отпечатку. Используйте приложение RentCar (APK) или Chrome.",
+          "Bu brauzer barmoq izini qo'llamaydi. RentCar ilovasidan (APK) yoki Chrome'dan foydalaning.");
     else if (!avail) bioSub = T("На телефоне не добавлен отпечаток или лицо. Добавьте в настройках телефона: Безопасность → Отпечаток пальца, затем вернитесь сюда.",
                                 "Telefonda barmoq izi yoki yuz qo'shilmagan. Telefon sozlamalarida qo'shing: Xavfsizlik → Barmoq izi, so'ng shu yerga qayting.");
     else {
-      bioSub = on ? T("Включён: приложение открывается по отпечатку", "Yoqilgan: ilova barmoq izi bilan ochiladi")
+      bioSub = !inApp ? (on ? T(`Включён: вход по ${bioName()}`, `Yoqilgan: ${bioName()} bilan kirish`)
+                           : T(`Выключен. Нажмите, чтобы входить по ${bioName()}`, `O'chirilgan. ${bioName()} bilan kirish uchun bosing`))
+          : on ? T("Включён: приложение открывается по отпечатку", "Yoqilgan: ilova barmoq izi bilan ochiladi")
                   : T("Выключен: вход только по PIN", "O'chirilgan: faqat PIN bilan kirish");
       bioCtl = `<button class="chip ${on ? "on" : ""}" id="bioToggle">${on ? T("Вкл", "Yoq") : T("Выкл", "O'ch")}</button>`;
     }
@@ -1381,14 +1453,25 @@ function openSettings() {
       <p class="muted" style="text-align:center;font-size:13px">RentCar · ${T("PIN проверяет сервер, 5 ошибок — устройство отключается", "PIN serverda tekshiriladi, 5 xato — qurilma o'chiriladi")}</p>`;
 
     const bt = $("#bioToggle", body);
-    if (bt) bt.onclick = async () => {
+    if (bt && !inApp) {
+      if (!on) waPrefetch("reg");
+      bt.onclick = async () => {
+        try {
+          if (on) { await api("/api/wa/off", {method: "POST"}); WA_ID = ""; toast(T("Вход по отпечатку выключен", "Barmoq izi bilan kirish o'chirildi")); }
+          else { await waEnroll(); toast(T("Вход по отпечатку включён", "Barmoq izi bilan kirish yoqildi")); }
+        } catch (e) {
+          if (!waCancelled(e)) toast(e.message, true); else toast(T("Отменено", "Bekor qilindi"), true);
+        }
+        render();
+      };
+    } else if (bt) bt.onclick = async () => {
       if (on) { clearBio(); toast(T("Вход по отпечатку выключен", "Barmoq izi bilan kirish o'chirildi")); return render(); }
       try {
         const r = await api("/api/pin/bio_key", {method: "POST"});
-        window.onBioEnroll = ok => {
+        window.onBioEnroll = (ok, why) => {
           if (ok) SERVER_BIO = true;
           toast(ok ? T("Вход по отпечатку включён", "Barmoq izi bilan kirish yoqildi")
-                   : T("Не получилось. Попробуйте ещё раз.", "Bo'lmadi. Qaytadan urinib ko'ring."), !ok);
+                   : T("Не получилось. Попробуйте ещё раз.", "Bo'lmadi. Qaytadan urinib ko'ring.") + (why ? ` (${why})` : ""), !ok);
           render();
         };
         Android.bioEnroll(r.bio_key, T("Вход в RentCar", "RentCar ga kirish"), T("Отмена", "Bekor qilish"));
@@ -1443,9 +1526,14 @@ async function boot() {
   try {
     const s = await api("/api/session");
     if (s.state !== "ok") return showLogin(s.state);
-    SERVER_BIO = !!s.bio;
+    SERVER_BIO = !!s.bio; WA_ID = s.wa || "";
+    WEB_BIO = await detectWebBio();
     if (s.pin === "setup") return showPin("setup");
     if (s.pin === "locked") return showPin("unlock");
+    // Приложение только что открыли — всегда спрашиваем PIN или отпечаток
+    let fresh = false;
+    try { fresh = !sessionStorage.getItem("ap_open"); } catch (e) {}
+    if (fresh) { await api("/api/lock", {method: "POST"}).catch(() => {}); return showPin("unlock"); }
     start();
   } catch (e) {
     const el = $("#login");

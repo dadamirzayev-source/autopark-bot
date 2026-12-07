@@ -16,11 +16,11 @@ from datetime import datetime, timedelta
 
 from aiohttp import web
 
-from config import ADMIN_IDS, FILES_DIR, PANEL_HOST, PANEL_PORT, TZ
+from config import ADMIN_IDS, FILES_DIR, PANEL_HOST, PANEL_PORT, PANEL_URL, TZ
 from db import execute, fetchone
 from i18n import tr
 
-from . import api, pinlock
+from . import api, pinlock, webauthn
 from .api import ApiError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,7 +30,7 @@ SESSION_DAYS = 180
 PENDING_MIN = 10
 OPEN_PATHS = {"/api/session", "/api/login", "/api/logout"}
 # Доступны после подтверждения в Telegram, но до ввода PIN
-PIN_PATHS = {"/api/pin/set", "/api/pin/unlock", "/api/pin/bio", "/api/lock"}
+PIN_PATHS = {"/api/pin/set", "/api/pin/unlock", "/api/pin/bio", "/api/lock", "/api/wa/login_options", "/api/wa/login"}
 MAX_PHOTO = 15 * 1024 * 1024
 IMAGE_MAGIC = (b"\xff\xd8\xff", b"\x89PNG", b"RIFF", b"\x00\x00\x00")  # jpeg, png, webp, heic/mp4-box
 
@@ -138,6 +138,7 @@ class Panel:
         if s["status"] == "ok":
             data["pin"] = pinlock.lock_state(s)
             data["bio"] = bool(s.get("bio_hash"))
+            data["wa"] = s.get("wa_id") or ""
         return _json(data)
 
     # ---------- PIN и биометрия ----------
@@ -187,6 +188,64 @@ class Panel:
     async def bio_key(self, req):
         """Включение отпечатка в настройках: приложение разблокировано, выдаём новый ключ."""
         return _json({"bio_key": await pinlock.new_bio_key(req["session"])})
+
+    # ---------- отпечаток / Face ID в браузере (WebAuthn) ----------
+    def _wa_origin(self, req) -> tuple[str, str]:
+        if PANEL_URL.startswith("https://"):
+            origin = PANEL_URL.rstrip("/")
+        else:
+            host = req.headers.get("X-Forwarded-Host") or req.host
+            proto = req.headers.get("X-Forwarded-Proto") or req.scheme
+            origin = f"{proto}://{host}"
+        return origin, origin.split("://", 1)[1].split("/")[0].split(":")[0]
+
+    async def wa_register_options(self, req):
+        s = req["session"]
+        _, rp_id = self._wa_origin(req)
+        return _json({"challenge": webauthn.new_challenge(s["id"], "reg"), "rp_id": rp_id,
+                      "user_id": webauthn.b64e(f"rentcar-{s['id']}".encode())})
+
+    async def wa_register(self, req):
+        s, lang = req["session"], _lang(req)
+        data = await req.json()
+        ch = webauthn.take_challenge(s["id"], "reg")
+        origin, rp_id = self._wa_origin(req)
+        try:
+            if not ch:
+                raise ValueError("challenge")
+            cred_id, pub = webauthn.check_registration(data, ch, origin, rp_id)
+        except Exception as e:
+            logging.warning("WebAuthn: регистрация не прошла: %s", e)
+            raise ApiError(tr(lang, "Не удалось включить вход по отпечатку", "Barmoq izi bilan kirishni yoqib bo'lmadi"))
+        await execute("UPDATE sessions SET wa_id = ?, wa_pub = ?, wa_count = 0 WHERE id = ?", (cred_id, pub.hex(), s["id"]))
+        return _json({"ok": True, "id": cred_id})
+
+    async def wa_off(self, req):
+        await execute("UPDATE sessions SET wa_id = NULL, wa_pub = NULL, wa_count = 0 WHERE id = ?", (req["session"]["id"],))
+        return _json({"ok": True})
+
+    async def wa_login_options(self, req):
+        s = req["session"]
+        if not s.get("wa_id"):
+            raise ApiError(tr(_lang(req), "Вход по отпечатку не включён", "Barmoq izi bilan kirish yoqilmagan"))
+        _, rp_id = self._wa_origin(req)
+        return _json({"challenge": webauthn.new_challenge(s["id"], "get"), "rp_id": rp_id, "id": s["wa_id"]})
+
+    async def wa_login(self, req):
+        s, lang = req["session"], _lang(req)
+        data = await req.json()
+        ch = webauthn.take_challenge(s["id"], "get")
+        origin, rp_id = self._wa_origin(req)
+        try:
+            if not ch or not s.get("wa_id"):
+                raise ValueError("challenge")
+            count = webauthn.check_assertion(data, ch, origin, rp_id, s["wa_id"], bytes.fromhex(s["wa_pub"]), s["wa_count"] or 0)
+        except Exception as e:
+            logging.warning("WebAuthn: вход не прошёл: %s", e)
+            raise ApiError(tr(lang, "Вход по отпечатку не сработал — введите PIN", "Barmoq izi ishlamadi — PIN kiriting"))
+        await execute("UPDATE sessions SET wa_count = ? WHERE id = ?", (count, s["id"]))
+        await pinlock.unlock_now(s)
+        return _json({"ok": True})
 
     async def lock(self, req):
         await pinlock.lock(req["session"])
@@ -392,6 +451,11 @@ class Panel:
         r.add_post("/api/pin/bio", self.pin_bio)
         r.add_post("/api/lock", self.lock)
         r.add_post("/api/pin/bio_key", self.bio_key)
+        r.add_post("/api/wa/register_options", self.wa_register_options)
+        r.add_post("/api/wa/register", self.wa_register)
+        r.add_post("/api/wa/off", self.wa_off)
+        r.add_post("/api/wa/login_options", self.wa_login_options)
+        r.add_post("/api/wa/login", self.wa_login)
         r.add_get("/api/meta", self.meta)
         r.add_get("/api/dashboard", self.dashboard)
         r.add_get("/api/bookings", self.bookings)

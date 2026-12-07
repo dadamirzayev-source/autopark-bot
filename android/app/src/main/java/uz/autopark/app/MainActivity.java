@@ -106,7 +106,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         @SuppressWarnings("deprecation")
         public boolean bioAvailable() {
-            if (Build.VERSION.SDK_INT < 29) return false;
+            if (Build.VERSION.SDK_INT < 28) return false;
+            if (Build.VERSION.SDK_INT == 28) {
+                // Android 9: BiometricManager ещё нет — проверяем отпечаток напрямую
+                try {
+                    android.hardware.fingerprint.FingerprintManager fm =
+                            getSystemService(android.hardware.fingerprint.FingerprintManager.class);
+                    return fm != null && fm.isHardwareDetected() && fm.hasEnrolledFingerprints();
+                } catch (Exception e) {
+                    return false;
+                }
+            }
             BiometricManager bm = getSystemService(BiometricManager.class);
             if (bm == null) return false;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -129,16 +139,16 @@ public class MainActivity extends Activity {
         /** Подтверждает отпечаток и сохраняет ключ в телефоне. Ответ: window.onBioEnroll(true|false) */
         @JavascriptInterface
         public void bioEnroll(final String key, final String title, final String cancel) {
-            runOnUiThread(() -> askBio(title, cancel, ok -> {
+            runOnUiThread(() -> askBio(title, cancel, (ok, why) -> {
                 if (ok && key != null && !key.isEmpty()) prefs.edit().putString(bioPref(), key).apply();
-                js("window.onBioEnroll && window.onBioEnroll(" + (ok ? "true" : "false") + ")");
+                js("window.onBioEnroll && window.onBioEnroll(" + (ok ? "true" : "false") + ", " + JSONObject.quote(why) + ")");
             }));
         }
 
         /** Спрашивает отпечаток и отдаёт сохранённый ключ странице. Ответ: window.onBio(key|null) */
         @JavascriptInterface
         public void bioUnlock(final String title, final String cancel) {
-            runOnUiThread(() -> askBio(title, cancel, ok -> {
+            runOnUiThread(() -> askBio(title, cancel, (ok, why) -> {
                 String key = prefs.getString(bioPref(), "");
                 js("window.onBio && window.onBio(" + (ok && !key.isEmpty() ? JSONObject.quote(key) : "null") + ")");
             }));
@@ -164,30 +174,34 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> web.evaluateJavascript(code, null));
     }
 
-    private interface BioResult { void done(boolean ok); }
+    private interface BioResult { void done(boolean ok, String why); }
 
     private void askBio(String title, String cancel, BioResult cb) {
         final boolean[] fired = {false};
-        BioResult result = ok -> { if (!fired[0]) { fired[0] = true; cb.done(ok); } };
-        if (Build.VERSION.SDK_INT < 28) { result.done(false); return; }
+        BioResult result = (ok, why) -> { if (!fired[0]) { fired[0] = true; cb.done(ok, why == null ? "" : why); } };
+        if (Build.VERSION.SDK_INT < 28) { result.done(false, "Android 9+"); return; }
         try {
             BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
                     .setTitle(title == null || title.isEmpty() ? "RentCar" : title)
                     .setNegativeButton(cancel == null || cancel.isEmpty() ? "Cancel" : cancel, getMainExecutor(),
-                            (dialog, which) -> result.done(false));
+                            (dialog, which) -> result.done(false, ""));
             if (Build.VERSION.SDK_INT >= 30) {
                 builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK);
             }
             BiometricPrompt prompt = builder.build();
             prompt.authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                 @Override
-                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { result.done(true); }
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { result.done(true, ""); }
 
                 @Override
-                public void onAuthenticationError(int code, CharSequence msg) { result.done(false); }
+                public void onAuthenticationError(int code, CharSequence msg) {
+                    boolean cancelled = code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
+                            || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED;
+                    result.done(false, cancelled ? "" : (msg == null ? "error " + code : msg.toString()));
+                }
             });
         } catch (Exception e) {
-            result.done(false);
+            result.done(false, e.getMessage());
         }
     }
 
