@@ -26,24 +26,22 @@ WELCOME = {
 RULES = {
     "ru": (
         "<b>ℹ️ Условия аренды</b>\n\n"
-        "• Возраст водителя от 21 года, стаж от 2 лет\n"
-        "• Нужны паспорт и водительское удостоверение\n"
-        "• Оплата аренды при получении машины: наличные или перевод на карту\n"
-        "• Залог возвращается после сдачи машины без повреждений\n"
-        "• Машина выдаётся и возвращается с тем же уровнем топлива\n"
-        "• За просрочку возврата берётся оплата за каждые сутки\n"
-        "• Выезд за пределы Узбекистана запрещён\n\n"
-        "Остались вопросы? Нажмите «💬 Связаться с владельцем»."
+        "• Водительский стаж должен быть не менее 3 лет.\n"
+        "• Обязательно наличие паспорта и водительского удостоверения.\n"
+        "• Оплата аренды и залог вносятся при получении машины.\n"
+        "• Залог возвращается, если машина не повреждена и в течение 10 дней не пришли штрафы.\n"
+        "• За каждый день просрочки взимается оплата.\n"
+        "• Выезд за пределы Узбекистана запрещён.\n\n"
+        "Есть вопросы? Нажмите «💬 Связь с владельцем»."
     ),
     "uz": (
         "<b>ℹ️ Ijara shartlari</b>\n\n"
-        "• Haydovchi yoshi 21 dan, haydash staji 2 yildan kam emas\n"
-        "• Pasport va haydovchilik guvohnomasi kerak\n"
-        "• Ijara to'lovi mashinani olganda: naqd yoki kartaga o'tkazma\n"
-        "• Garov mashina shikastlanmasdan qaytarilgandan keyin qaytariladi\n"
-        "• Mashina qanday yoqilg'i bilan berilsa, shunday qaytariladi\n"
-        "• Kechiktirilgan har bir kun uchun to'lov olinadi\n"
-        "• O'zbekistondan tashqariga chiqish taqiqlanadi\n\n"
-        "Savollar bormi? «💬 Egasi bilan bog'lanish» tugmasini bosing."
+        "• Haydovchilik staji 3 yildan kam bulmasligi kerak.\n"
+        "• Pasport va haydovchilik guvohnomasi bulishi shart.\n"
+        "• Ijara to'lovi va zakolat puli mashinani olayotganda tulanadi.\n"
+        "• Garov puli mashina shikastlanmagan bo'lsa 10 kun ichida jarima kelmasa qaytariladi.\n"
+        "• Kechiktirilgan har bir kun uchun to'lov olinadi.\n"
+        "• O'zbekistondan tashqariga chiqish taqiqlanadi.\n\n"
+        "Savollar bormi? «💬 Egasi bilan aloqa» tugmasini bosing."
     ),
 }
