@@ -26,7 +26,7 @@ DOCS_WARN_DAYS = int(os.getenv("DOCS_WARN_DAYS", "7"))
 
 # ---------- Клиентский бот ----------
 # Название, которое видят клиенты
-BRAND_NAME = os.getenv("BRAND_NAME", "RentCar Kosonsoy")
+BRAND_NAME = os.getenv("BRAND_NAME", "RentCar 123")
 
 # Телефон владельца — показывается клиентам
 OWNER_PHONE = os.getenv("OWNER_PHONE", "")
