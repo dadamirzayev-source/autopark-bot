@@ -32,7 +32,7 @@ RULES = {
         "• Залог возвращается, если машина не повреждена и в течение 10 дней не пришли штрафы.\n"
         "• За каждый день просрочки взимается оплата.\n"
         "• Выезд за пределы Узбекистана запрещён.\n\n"
-        "Есть вопросы? Нажмите «💬 Связь с владельцем»."
+        "Есть вопросы? Нажмите «💬 Связаться с {brand}»."
     ),
     "uz": (
         "<b>ℹ️ Ijara shartlari</b>\n\n"
@@ -42,6 +42,6 @@ RULES = {
         "• Garov puli mashina shikastlanmagan bo'lsa 10 kun ichida jarima kelmasa qaytariladi.\n"
         "• Kechiktirilgan har bir kun uchun to'lov olinadi.\n"
         "• O'zbekistondan tashqariga chiqish taqiqlanadi.\n\n"
-        "Savollar bormi? «💬 Egasi bilan aloqa» tugmasini bosing."
+        "Savollar bormi? «💬 {brand} bilan bog'lanish» tugmasini bosing."
     ),
 }

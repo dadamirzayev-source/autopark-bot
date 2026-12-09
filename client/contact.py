@@ -12,7 +12,7 @@ from config import OWNER_PHONE
 from db import get_or_create_client
 from i18n import both, tr
 
-from .keyboards import BTN_CONTACT, MENU_TEXTS, cancel_kb
+from .keyboards import BTN_CONTACT, BTN_CONTACT_OLD, MENU_TEXTS, cancel_kb
 
 router = Router()
 
@@ -21,7 +21,7 @@ class Contact(StatesGroup):
     text = State()
 
 
-@router.message(F.text.in_(both(BTN_CONTACT)))
+@router.message(F.text.in_(both(BTN_CONTACT) | both(BTN_CONTACT_OLD)))
 async def contact_start(message: Message, state: FSMContext, lang: str):
     await state.clear()
     await get_or_create_client(message.from_user.id, message.from_user.full_name)

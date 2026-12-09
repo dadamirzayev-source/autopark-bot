@@ -45,4 +45,4 @@ async def cancel_cb(call: CallbackQuery, state: FSMContext, lang: str):
 @router.message(F.text.in_(both(BTN_RULES)))
 async def rules(message: Message, state: FSMContext, lang: str):
     await state.clear()
-    await message.answer(RULES[lang], reply_markup=main_menu(lang))
+    await message.answer(RULES[lang].format(brand=escape(BRAND_NAME)), reply_markup=main_menu(lang))
