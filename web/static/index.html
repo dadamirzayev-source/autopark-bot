@@ -1222,7 +1222,8 @@ function renderCar(body, c) {
     ${c.bookings.length ? `<div class="list">${c.bookings.map(b => bookingItem(b)).join("")}</div>` : `<div class="empty">${T("Нет текущих броней", "Joriy bronlar yo'q")}</div>`}
     <div class="group-title" style="display:flex;justify-content:space-between;align-items:center">${T("Расходы", "Xarajatlar")} <button class="chip" id="cexp">+ ${T("Расход", "Xarajat")}</button></div>
     ${c.expenses.length ? `<div class="list">${c.expenses.map(expenseItem).join("")}</div>` : `<div class="empty">${T("Расходов нет", "Xarajatlar yo'q")}</div>`}
-    ${c.history.length ? `<div class="group-title">${T("История аренд", "Ijaralar tarixi")}</div><div class="list">${c.history.map(b => bookingItem(b)).join("")}</div>` : ""}`;
+    ${c.history.length ? `<div class="group-title">${T("История аренд", "Ijaralar tarixi")}</div><div class="list">${c.history.map(b => bookingItem(b)).join("")}</div>` : ""}
+    <button class="btn red" id="cdel" style="margin-top:8px">🗑 ${T("Удалить машину", "Mashinani o'chirish")}</button>`;
 
   const reload = async () => renderCar(body, await api("/api/cars/" + c.id));
   $("#cph", body).onchange = async e => {
@@ -1241,6 +1242,18 @@ function renderCar(body, c) {
     } catch (err) { fail(err); }
   };
   $("#cedit", body).onclick = () => carForm(c, body);
+  if (c.status === "archived") { $("#cdel", body).remove(); $("#cedit", body).remove(); }
+  else $("#cdel", body).onclick = async () => {
+    if (!await confirmBox(T(`Удалить ${c.name} (${c.plate})? Клиенты больше не увидят её в каталоге. История аренд и расходов останется в отчётах.`,
+        `${c.name} (${c.plate}) o'chirilsinmi? Mijozlar uni katalogda ko'rmaydi. Ijara va xarajatlar tarixi hisobotlarda qoladi.`),
+        T("Удалить", "O'chirish"), true)) return;
+    try {
+      const r = await api(`/api/cars/${c.id}/delete`, {method: "POST"});
+      toast(r.message); await closeSheet();
+      try { META = await api("/api/meta"); } catch (e) {}
+      refreshTab();
+    } catch (err) { fail(err); }
+  };
   const cr = $("#crent", body);
   if (cr) cr.onclick = async () => { try { META = await api("/api/meta"); } catch (e) {} newBookingForm(c.id); };
   $("#cexp", body).onclick = () => expenseForm(c.id, reload);

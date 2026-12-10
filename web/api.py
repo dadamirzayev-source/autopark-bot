@@ -226,7 +226,7 @@ async def dashboard(lang: str = "ru") -> dict:
         "SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE kind = 'rent' AND substr(created_at, 1, 10) = ?", (ts,))
     month = await _money(today().replace(day=1).isoformat(), ts)
     docs = []
-    for car in await fetchall("SELECT * FROM cars ORDER BY name"):
+    for car in await fetchall("SELECT * FROM cars WHERE status != 'archived' ORDER BY name"):
         for w in doc_warnings(car, lang):
             docs.append({"car_id": car["id"], "car": f"{car['name']} ({car['plate']})", "text": w})
     return {
@@ -243,7 +243,7 @@ def car_row(c: dict, lang: str) -> dict:
     return {
         "id": c["id"], "name": c["name"], "plate": c["plate"], "price": c["price_per_day"],
         "price_month": c["price_per_month"] or 0, "negotiable": bool(c["price_negotiable"]),
-        "deposit": c["deposit"], "status": c["status"], "status_text": lbl(CAR_STATUS, c["status"], lang),
+        "deposit": c["deposit"], "status": c["status"], "status_text": tr(lang, "🗑 Удалена", "🗑 O'chirilgan") if c["status"] == "archived" else lbl(CAR_STATUS, c["status"], lang),
         "transmission": c["transmission"] or "", "description": c["description"] or "",
         "photo": c["photo"] or "", "insurance_until": c["insurance_until"] or "",
         "inspection_until": c["inspection_until"] or "", "service_until": c["service_until"] or "",
@@ -252,10 +252,10 @@ def car_row(c: dict, lang: str) -> dict:
 
 
 async def cars(lang: str = "ru", status: str = "") -> dict:
-    where = "WHERE status = ?" if status in CAR_STATUS else ""
+    where = "WHERE status = ?" if status in CAR_STATUS else "WHERE status != 'archived'"
     rows = await fetchall(
         f"SELECT * FROM cars {where} ORDER BY CASE status WHEN 'free' THEN 0 WHEN 'rented' THEN 1 ELSE 2 END, name",
-        (status,) if where else ())
+        (status,) if status in CAR_STATUS else ())
     # у машин в аренде — у кого и до какого числа
     active = {b["car_id"]: b for b in await find_bookings("b.status = 'active'")}
     items = []
@@ -321,6 +321,13 @@ async def car_save(car_id: int | None, data: dict, lang: str = "ru") -> dict:
             f"INSERT INTO cars ({', '.join(cols)}, created_at) VALUES ({', '.join('?' * len(cols))}, ?)",
             (*values, now_str()))
     return await car(car_id, lang)
+
+
+async def car_delete(car_id: int, lang: str = "ru") -> dict:
+    try:
+        return {"message": await services.delete_car(car_id, lang)}
+    except services.ServiceError as e:
+        raise ApiError(str(e))
 
 
 async def car_status(car_id: int, status: str, lang: str = "ru") -> dict:
@@ -487,7 +494,7 @@ async def finance(period: str, lang: str = "ru") -> dict:
                               AND substr(p.created_at, 1, 10) BETWEEN ? AND ?), 0) AS income,
                   COALESCE((SELECT SUM(x.amount) FROM expenses x
                             WHERE x.car_id = c.id AND x.date BETWEEN ? AND ?), 0) AS expenses
-           FROM cars c ORDER BY c.name""", (start, end, start, end))
+           FROM cars c ORDER BY c.status = 'archived', c.name""", (start, end, start, end))
     general = await fetchone(
         "SELECT COALESCE(SUM(amount), 0) AS s FROM expenses WHERE car_id IS NULL AND date BETWEEN ? AND ?", (start, end))
     by_cat = await fetchall(
@@ -534,7 +541,7 @@ async def expense_delete(expense_id: int, lang: str = "ru") -> dict:
 
 
 async def meta(lang: str = "ru") -> dict:
-    cars_ = await fetchall("SELECT * FROM cars ORDER BY name")
+    cars_ = await fetchall("SELECT * FROM cars WHERE status != 'archived' ORDER BY name")
     return {"categories": labels(EXPENSE_CATEGORIES, lang), "fuel_levels": labels(FUEL_LEVELS, lang),
             "transmission": labels(TRANSMISSION, lang), "car_status": labels(CAR_STATUS, lang),
             "doc_fields": labels(DOC_FIELDS, lang), "rate_types": labels(RATE_TYPE, lang), "today": today().isoformat(),

@@ -5,7 +5,7 @@ lang — язык того, кто нажал (Шавкат): на нём воз
 """
 from html import escape
 
-from db import execute, fetchone, find_client_by_phone, find_conflict, get_booking
+from db import execute, fetchall, fetchone, find_client_by_phone, find_conflict, get_booking
 from i18n import tr
 from notify import send_to_client
 from utils import add_months, d, money, now_str, rent_days
@@ -259,7 +259,7 @@ async def create_booking(car_id: int, full_name: str, phone: str, start: str, en
                          rate_type: str = "day", months: int = 0) -> int:
     """Бронь, которую Шавкат вносит сам (клиент позвонил или пришёл)."""
     car = await fetchone("SELECT * FROM cars WHERE id = ?", (car_id,))
-    if not car:
+    if not car or car["status"] == "archived":
         raise ServiceError(tr(lang, "Машина не найдена", "Mashina topilmadi"))
     if not full_name.strip() or not phone.strip():
         raise ServiceError(tr(lang, "Укажите имя и телефон клиента", "Mijozning ismi va telefonini kiriting"))
@@ -317,6 +317,35 @@ async def car_status_actions(car: dict) -> list[str]:
     # «В аренде», но активной брони нет (старые данные) — разрешаем исправить
     active = await fetchone("SELECT id FROM bookings WHERE car_id = ? AND status = 'active'", (car["id"],))
     return [] if active else ["fix"]
+
+
+async def delete_car(car_id: int, lang: str = "ru") -> str:
+    """Удалить машину. Если у неё есть история (брони, расходы) — машина скрывается из всех списков,
+    а история остаётся в отчётах. Без истории — удаляется полностью."""
+    car = await fetchone("SELECT * FROM cars WHERE id = ?", (car_id,))
+    if not car or car["status"] == "archived":
+        raise ServiceError(tr(lang, "Машина не найдена", "Mashina topilmadi"))
+    busy = await fetchall("SELECT id FROM bookings WHERE car_id = ? AND status IN ('pending', 'confirmed', 'active') ORDER BY id",
+                          (car_id,))
+    if busy:
+        nums = ", ".join(f"#{b['id']}" for b in busy)
+        raise ServiceError(tr(lang, f"Нельзя удалить: у машины есть текущие брони ({nums}). Сначала завершите или отмените их.",
+                              f"O'chirib bo'lmaydi: mashinada joriy bronlar bor ({nums}). Avval ularni yakunlang yoki bekor qiling."))
+    history = await fetchone(
+        """SELECT (SELECT COUNT(*) FROM bookings WHERE car_id = ?) + (SELECT COUNT(*) FROM expenses WHERE car_id = ?) AS n""",
+        (car_id, car_id))
+    if history["n"]:
+        await execute("UPDATE cars SET status = 'archived' WHERE id = ?", (car_id,))
+        return tr(lang, f"🗑 {car['name']} удалена. История аренд и расходов сохранена в отчётах.",
+                  f"🗑 {car['name']} o'chirildi. Ijara va xarajatlar tarixi hisobotlarda saqlanadi.")
+    await execute("DELETE FROM cars WHERE id = ?", (car_id,))
+    if car["photo"]:
+        try:
+            import os
+            os.remove(car["photo"])
+        except OSError:
+            pass
+    return tr(lang, f"🗑 {car['name']} удалена", f"🗑 {car['name']} o'chirildi")
 
 
 async def set_car_status(car_id: int, target: str, lang: str = "ru") -> str:

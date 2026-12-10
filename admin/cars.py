@@ -1,7 +1,9 @@
 import os
+from contextlib import suppress
 from html import escape
 
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
@@ -49,7 +51,7 @@ STATUS_ICON = {"free": "🟢", "rented": "🔵", "repair": "🔧"}
 
 # ---------- Список машин ----------
 async def cars_list(lang: str, only_free: bool = False):
-    where = "WHERE status = 'free'" if only_free else ""
+    where = "WHERE status = 'free'" if only_free else "WHERE status != 'archived'"
     cars = await fetchall(f"SELECT * FROM cars {where} ORDER BY status, name")
     counts = await fetchall("SELECT status, COUNT(*) AS n FROM cars GROUP BY status")
     c = {r["status"]: r["n"] for r in counts}
@@ -96,7 +98,8 @@ async def car_card(car_id: int, lang: str):
     has_photo = car["photo"] and os.path.exists(car["photo"])
     lines = [
         f"<b>🚗 {escape(car['name'])}</b> · {escape(car['plate'])}",
-        f"{tr(lang, 'Статус', 'Holati')}: {lbl(CAR_STATUS, car['status'], lang)}",
+        f"{tr(lang, 'Статус', 'Holati')}: " + (tr(lang, "🗑 Удалена", "🗑 O'chirilgan") if car["status"] == "archived"
+                                                  else lbl(CAR_STATUS, car["status"], lang)),
         *car_prices_text(car, lang),
         f"{tr(lang, 'Залог', 'Garov')}: {money(car['deposit'], lang)}",
         f"{tr(lang, 'Коробка', 'Uzatmalar qutisi')}: {trans}",
@@ -129,6 +132,8 @@ async def car_card(car_id: int, lang: str):
     if next_b:
         lines.append(tr(lang, "🗓 Следующая бронь: ", "🗓 Keyingi bron: ") + f"{d(next_b['start_date'])} — {d(next_b['end_date'])}")
 
+    if car["status"] == "archived":
+        return "\n".join(lines), None
     kb = InlineKeyboardBuilder()
     lead = 0
     if car["status"] in ("free", "repair"):
@@ -162,8 +167,40 @@ async def car_card(car_id: int, lang: str):
     if active:
         kb.button(text=tr(lang, "📄 Открыть текущую аренду", "📄 Joriy ijarani ochish"),
                   callback_data=BookingCB(action="open", id=active["id"]))
-    kb.adjust(*([1] * lead), 3, 3, 3, 1)
+    kb.button(text=tr(lang, "🗑 Удалить машину", "🗑 Mashinani o'chirish"), callback_data=CarCB(action="del", id=car_id),
+              style="danger")
+    kb.adjust(*([1] * lead), 3, 3, 3, *([1] * (2 if active else 1)))
     return "\n".join(lines), kb.as_markup()
+
+
+@router.callback_query(CarCB.filter(F.action == "del"))
+async def car_delete_ask(call: CallbackQuery, callback_data: CarCB, lang: str):
+    car = await fetchone("SELECT * FROM cars WHERE id = ?", (callback_data.id,))
+    if not car or car["status"] == "archived":
+        return await call.answer(tr(lang, "Машина не найдена", "Mashina topilmadi"), show_alert=True)
+    kb = InlineKeyboardBuilder()
+    kb.button(text=tr(lang, "🗑 Да, удалить", "🗑 Ha, o'chirish"), callback_data=CarCB(action="delok", id=car["id"]), style="danger")
+    kb.button(text=tr(lang, "↩️ Нет", "↩️ Yo'q"), callback_data=CarCB(action="open", id=car["id"]))
+    kb.adjust(2)
+    await call.message.answer(tr(lang, f"Удалить <b>{escape(car['name'])}</b> ({escape(car['plate'])})?\n"
+                                       "Клиенты больше не увидят её в каталоге. История аренд останется в отчётах.",
+                                 f"<b>{escape(car['name'])}</b> ({escape(car['plate'])}) o'chirilsinmi?\n"
+                                 "Mijozlar uni katalogda ko'rmaydi. Ijara tarixi hisobotlarda qoladi."),
+                              reply_markup=kb.as_markup())
+    await call.answer()
+
+
+@router.callback_query(CarCB.filter(F.action == "delok"))
+async def car_delete(call: CallbackQuery, callback_data: CarCB, lang: str):
+    try:
+        msg = await services.delete_car(callback_data.id, lang)
+    except services.ServiceError as e:
+        return await call.answer(str(e), show_alert=True)
+    with suppress(TelegramBadRequest):
+        await call.message.edit_text(escape(msg))
+    await call.answer()
+    text, kb = await cars_list(lang)
+    await call.message.answer(text, reply_markup=kb)
 
 
 @router.callback_query(CarCB.filter(F.action == "open"))

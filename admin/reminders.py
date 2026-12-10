@@ -51,7 +51,7 @@ async def build_digest(lang: str = "ru") -> str:
                         f"❗ Qarzdorlar: {len(debt_rows)}, jami <b>{money(total, lang)}</b>"))
 
     doc_lines = []
-    for car in await fetchall("SELECT * FROM cars ORDER BY name"):
+    for car in await fetchall("SELECT * FROM cars WHERE status != 'archived' ORDER BY name"):
         for w in doc_warnings(car, lang):
             doc_lines.append(f"  • {escape(car['name'])} ({escape(car['plate'])}): {w}")
     if doc_lines:

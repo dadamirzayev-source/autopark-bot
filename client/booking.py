@@ -85,7 +85,7 @@ async def _to_calendar(message: Message, state: FSMContext, lang: str, edit: boo
 
 @router.callback_query(CarViewCB.filter(F.action == "book"))
 async def book_start(call: CallbackQuery, callback_data: CarViewCB, state: FSMContext, lang: str):
-    car = await fetchone("SELECT * FROM cars WHERE id = ? AND status != 'repair'", (callback_data.id,))
+    car = await fetchone("SELECT * FROM cars WHERE id = ? AND status NOT IN ('repair', 'archived')", (callback_data.id,))
     if not car:
         return await call.answer(tr(lang, "Эта машина сейчас недоступна", "Bu mashina hozir mavjud emas"),
                                  show_alert=True)

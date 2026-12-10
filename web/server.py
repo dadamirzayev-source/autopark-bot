@@ -409,6 +409,9 @@ class Panel:
     async def car_update(self, req):
         return _json(await api.car_save(int(req.match_info["id"]), await req.json(), _lang(req)))
 
+    async def car_delete(self, req):
+        return _json(await api.car_delete(int(req.match_info["id"]), _lang(req)))
+
     async def car_status(self, req):
         data = await req.json()
         return _json(await api.car_status(int(req.match_info["id"]), str(data.get("status", "")), _lang(req)))
@@ -481,6 +484,7 @@ class Panel:
         r.add_get(r"/api/cars/{id:\d+}", self.car)
         r.add_post(r"/api/cars/{id:\d+}", self.car_update)
         r.add_post(r"/api/cars/{id:\d+}/status", self.car_status)
+        r.add_post(r"/api/cars/{id:\d+}/delete", self.car_delete)
         r.add_post(r"/api/cars/{id:\d+}/photo", self.car_photo)
         r.add_get("/api/clients", self.clients)
         r.add_get(r"/api/clients/{id:\d+}", self.client)

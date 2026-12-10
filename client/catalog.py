@@ -28,7 +28,7 @@ async def nearest_free_day(car_id: int):
 
 
 async def send_catalog(message: Message, lang: str):
-    cars = await fetchall("SELECT * FROM cars WHERE status != 'repair' ORDER BY price_per_day, name")
+    cars = await fetchall("SELECT * FROM cars WHERE status NOT IN ('repair', 'archived') ORDER BY price_per_day, name")
     if not cars:
         return await message.answer(tr(lang, "Сейчас нет доступных машин 😔 Загляните позже.",
                                        "Hozircha bo'sh mashina yo'q 😔 Keyinroq qarab ko'ring."))
@@ -64,7 +64,7 @@ async def catalog_again(call: CallbackQuery, state: FSMContext, lang: str):
 
 @router.callback_query(CarViewCB.filter(F.action == "open"))
 async def open_car(call: CallbackQuery, callback_data: CarViewCB, lang: str):
-    car = await fetchone("SELECT * FROM cars WHERE id = ? AND status != 'repair'", (callback_data.id,))
+    car = await fetchone("SELECT * FROM cars WHERE id = ? AND status NOT IN ('repair', 'archived')", (callback_data.id,))
     if not car:
         return await call.answer(tr(lang, "Эта машина сейчас недоступна", "Bu mashina hozir mavjud emas"),
                                  show_alert=True)
