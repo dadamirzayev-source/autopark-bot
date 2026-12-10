@@ -1,5 +1,6 @@
 """Данные для приложения Шавката. Без веб-фреймворка — чтобы логику было легко проверить.
 lang — язык приложения ("ru" или "uz"): на нём возвращаются подписи и сообщения."""
+import os
 import json
 from datetime import date, timedelta
 from html import escape
@@ -339,6 +340,19 @@ async def car_status(car_id: int, status: str, lang: str = "ru") -> dict:
     except services.ServiceError as e:
         raise ApiError(str(e))
     return {**(await car(car_id, lang)), "message": msg}
+
+
+async def car_photo_delete(car_id: int, lang: str = "ru") -> dict:
+    c = await fetchone("SELECT photo FROM cars WHERE id = ?", (car_id,))
+    if not c:
+        raise ApiError(tr(lang, "Машина не найдена", "Mashina topilmadi"))
+    await execute("UPDATE cars SET photo = NULL WHERE id = ?", (car_id,))
+    if c["photo"]:
+        try:
+            os.remove(c["photo"])
+        except OSError:
+            pass
+    return await car(car_id, lang)
 
 
 async def car_photo(car_id: int, path: str, lang: str = "ru") -> dict:

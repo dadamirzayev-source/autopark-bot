@@ -1265,6 +1265,15 @@ function carForm(c, parentBody) {
   const v = c || {name: "", plate: "", price: "", price_month: "", negotiable: false, deposit: 0, transmission: "", description: "", status: "free",
     insurance_until: "", inspection_until: "", service_until: ""};
   const body = openSheet(c ? T("Изменить машину", "Mashinani o'zgartirish") : T("Новая машина", "Yangi mashina"), `
+    <div class="f"><span style="display:block;margin-bottom:6px;color:var(--muted);font-weight:600">${T("Фото", "Rasm")}</span>
+      <div id="fphv">${c && c.image ? `<img class="photo" src="${fileUrl(c.image)}" alt="">` : `<div class="photo-ph">${ICON.camera}${T("Фото пока нет", "Rasm hali yo'q")}</div>`}</div>
+      <div class="btns2" style="margin-top:8px">
+        <label class="btn" style="margin:0;cursor:pointer">📷 ${c && !c.image_generated ? T("Заменить фото", "Rasmni almashtirish") : T("Добавить фото", "Rasm qo'shish")}
+          <input type="file" accept="image/*" id="fph" class="hidden"></label>
+        ${c && c.image && !c.image_generated ? `<button class="btn" id="fphdel" style="margin:0">🗑 ${T("Убрать фото", "Rasmni olib tashlash")}</button>` : ""}
+      </div>
+      ${!c || c.image_generated ? `<div class="muted" style="font-size:13px;margin-top:6px">${T("Пока нет фото, клиенты видят картинку-иллюстрацию по данным машины.", "Rasm bo'lmaguncha mijozlar mashina ma'lumotlari bo'yicha namunaviy rasmni ko'radi.")}</div>` : ""}
+    </div>
     <label class="f"><span>${T("Название", "Nomi")}</span><input class="in" id="fn" value="${esc(v.name)}" placeholder="Chevrolet Cobalt"></label>
     <label class="f"><span>${T("Госномер", "Davlat raqami")}</span><input class="in" id="fp" value="${esc(v.plate)}" placeholder="01 A 123 BC"></label>
     <div class="btns2"><label class="f"><span>${T("Цена за сутки", "Kunlik narx")}</span><input class="in" id="fpr" inputmode="numeric" value="${v.price || ""}" placeholder="0"></label>
@@ -1279,7 +1288,17 @@ function carForm(c, parentBody) {
     <label class="f"><span>${T("Описание для клиентов", "Mijozlar uchun tavsif")}</span><textarea class="in" id="fds" placeholder="${T("2023 год, кондиционер, расход 7 л/100 км", "2023-yil, konditsioner, 100 km ga 7 l")}">${esc(v.description)}</textarea></label>
     ${Object.entries(META.doc_fields).map(([k, t]) => `<label class="f"><span>${esc(t)}${T(" до", " (gacha)")}</span><input class="in" type="date" id="f_${k}" value="${v[k] || ""}"></label>`).join("")}
     <button class="btn primary" id="fsave">${T("Сохранить", "Saqlash")}</button>`);
-  let trans = v.transmission, nego = !!v.negotiable;
+  let trans = v.transmission, nego = !!v.negotiable, newPhoto = null, dropPhoto = false;
+  $("#fph", body).onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    newPhoto = f; dropPhoto = false;
+    $("#fphv", body).innerHTML = `<img class="photo" src="${URL.createObjectURL(f)}" alt="">`;
+  };
+  const del = $("#fphdel", body);
+  if (del) del.onclick = () => {
+    dropPhoto = true; newPhoto = null; del.remove();
+    $("#fphv", body).innerHTML = `<div class="photo-ph">${ICON.camera}${T("Фото будет убрано", "Rasm olib tashlanadi")}</div>`;
+  };
   segPick($("#ft", body), "t", x => trans = x);
   segPick($("#fng", body), "n", x => nego = x === "1");
   $("#fsave", body).onclick = async e => {
@@ -1289,7 +1308,15 @@ function carForm(c, parentBody) {
     Object.keys(META.doc_fields).forEach(k => data[k] = $("#f_" + k, body).value);
     e.target.disabled = true;
     try {
-      const r = await api(c ? `/api/cars/${c.id}` : "/api/cars", {method: "POST", json: data});
+      let r = await api(c ? `/api/cars/${c.id}` : "/api/cars", {method: "POST", json: data});
+      if (newPhoto) {
+        const fd = new FormData(); fd.append("photo", newPhoto, newPhoto.name || "car.jpg");
+        toast(T("Загружаю фото…", "Rasm yuklanmoqda…"));
+        try { r = await api(`/api/cars/${r.id}/photo`, {method: "POST", body: fd}); }
+        catch (err) { toast(T("Данные сохранены, но фото не загрузилось: ", "Ma'lumotlar saqlandi, lekin rasm yuklanmadi: ") + err.message, true); }
+      } else if (dropPhoto) {
+        r = await api(`/api/cars/${r.id}/photo/delete`, {method: "POST"});
+      }
       META = await api("/api/meta");
       toast(T("Сохранено", "Saqlandi"));
       await closeSheet();
