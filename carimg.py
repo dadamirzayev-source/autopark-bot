@@ -5,6 +5,7 @@
 не принял её за фото. Как только загрузят настоящее фото — используется оно.
 """
 import hashlib
+import logging
 import os
 import re
 
@@ -241,4 +242,5 @@ def car_image(car: dict, lang: str = "uz") -> tuple[str, bool]:
     try:
         return generated_path(car, lang), True
     except Exception:
+        logging.exception("Не удалось нарисовать картинку машины #%s", car.get("id"))
         return "", True
