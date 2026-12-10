@@ -216,6 +216,24 @@ async def act_save(booking_id: int, kind: str, mileage, fuel, note: str, photos:
 
 
 # ---------- Сводка ----------
+async def showcase(lang: str = "ru") -> list[dict]:
+    """Машины для витрины на главном экране: настоящее фото или картинка без надписей."""
+    rows = await fetchall("""SELECT * FROM cars WHERE status != 'archived'
+                             ORDER BY (photo IS NULL OR photo = ''), CASE status WHEN 'free' THEN 0 WHEN 'rented' THEN 1 ELSE 2 END, name""")
+    out = []
+    for c in rows:
+        c = dict(c)
+        real = bool(c["photo"]) and os.path.exists(c["photo"])
+        try:
+            image = c["photo"] if real else carimg.generated_path(c, lang, bare=True)
+        except Exception:
+            image = ""
+        out.append({"id": c["id"], "name": c["name"], "plate": c["plate"], "image": image, "real": real,
+                    "status": c["status"], "status_text": lbl(CAR_STATUS, c["status"], lang),
+                    "color_text": lbl(CAR_COLORS, c["color"], lang) if c["color"] in CAR_COLORS else ""})
+    return out
+
+
 async def dashboard(lang: str = "ru") -> dict:
     ts = today().isoformat()
     fleet = {r["status"]: r["n"] for r in await fetchall("SELECT status, COUNT(*) AS n FROM cars GROUP BY status")}
@@ -233,6 +251,7 @@ async def dashboard(lang: str = "ru") -> dict:
             docs.append({"car_id": car["id"], "car": f"{car['name']} ({car['plate']})", "text": w})
     return {
         "date": ts, "fleet": {k: fleet.get(k, 0) for k in CAR_STATUS},
+        "showcase": await showcase(lang),
         "give": [booking_row(b, lang) for b in give], "take": [booking_row(b, lang) for b in take],
         "overdue": [booking_row(b, lang) for b in overdue], "pending": pending["n"],
         "debtors": len(debt_rows), "debt_total": sum(b["total_price"] - b["paid"] for b in debt_rows),

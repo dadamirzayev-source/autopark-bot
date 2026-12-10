@@ -167,7 +167,7 @@ def _fit(d: ImageDraw.ImageDraw, text: str, size: int, max_w: int, bold=True):
     return _font(size, bold)
 
 
-def render(car: dict, lang: str = "uz") -> Image.Image:
+def render(car: dict, lang: str = "uz", bare: bool = False) -> Image.Image:
     img = Image.new("RGBA", (W * S, H * S))
     d = ImageDraw.Draw(img)
     # фон: синий градиент фирменных цветов
@@ -181,6 +181,9 @@ def render(car: dict, lang: str = "uz") -> Image.Image:
     img.alpha_composite(floor.filter(ImageFilter.GaussianBlur(30 * S)))
 
     color, kind = body_color(car), body_type(car)
+    if bare:  # для витрины в приложении: только машина, справа и повыше (слева будет подпись)
+        _draw_car(img, (250 * S, 120 * S, 790 * S, 345 * S), color, kind)
+        return img.resize((W, H), Image.LANCZOS).convert("RGB")
     _draw_car(img, (90 * S, 150 * S, 710 * S, 410 * S), color, kind)
 
     d = ImageDraw.Draw(img)
@@ -226,18 +229,19 @@ def _key(car: dict, lang: str) -> str:
     return hashlib.sha1("|".join(fields).encode()).hexdigest()[:12]
 
 
-def generated_path(car: dict, lang: str = "uz") -> str:
+def generated_path(car: dict, lang: str = "uz", bare: bool = False) -> str:
     """Путь к картинке (рисуется один раз и хранится, пока данные карточки не изменятся)."""
     os.makedirs(GEN_DIR, exist_ok=True)
-    path = os.path.join(GEN_DIR, f"car_{car['id']}_{lang}_{_key(car, lang)}.jpg")
+    kind = "bare" if bare else lang
+    path = os.path.join(GEN_DIR, f"car_{car['id']}_{kind}_{_key(car, 'bare' if bare else lang)}.jpg")
     if not os.path.exists(path):
         for old in os.listdir(GEN_DIR):  # старые варианты этой машины
-            if re.match(rf"car_{car['id']}_{lang}_", old):
+            if re.match(rf"car_{car['id']}_{kind}_", old):
                 try:
                     os.remove(os.path.join(GEN_DIR, old))
                 except OSError:
                     pass
-        render(car, lang).save(path, "JPEG", quality=88)
+        render(car, lang, bare).save(path, "JPEG", quality=88)
     return path
 
 
