@@ -10,7 +10,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 import carimg
 from db import fetchall, fetchone
 from i18n import both, tr
-from utils import TRANSMISSION, car_prices_text, cut, d, lbl, money, today
+from utils import CAR_COLORS, TRANSMISSION, car_prices_text, cut, d, lbl, money, today
 
 from .dates import busy_ranges, can_start
 from .keyboards import BLUE, BTN_CATALOG, GREEN, CarViewCB
@@ -71,6 +71,8 @@ async def open_car(call: CallbackQuery, callback_data: CarViewCB, lang: str):
                                  show_alert=True)
 
     lines = [f"<b>🚗 {escape(car['name'])}</b>", ""]
+    if car["color"] in CAR_COLORS:
+        lines.append(f"🎨 {tr(lang, 'Цвет', 'Rangi')}: {lbl(CAR_COLORS, car['color'], lang)}")
     if car["transmission"] in TRANSMISSION:
         lines.append(f"⚙️ {tr(lang, 'Коробка', 'Uzatmalar qutisi')}: {lbl(TRANSMISSION, car['transmission'], lang)}")
     lines += car_prices_text(car, lang)

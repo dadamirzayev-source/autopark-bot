@@ -143,6 +143,7 @@ CAR_EXTRA_COLUMNS = {
     "photo": "TEXT",         # путь к файлу на сервере
     "price_per_month": "INTEGER NOT NULL DEFAULT 0",   # 0 — помесячной аренды нет
     "price_negotiable": "INTEGER NOT NULL DEFAULT 0",  # 1 — можно по договорной цене
+    "color": "TEXT",          # код из utils.CAR_COLORS
 }
 
 CLIENT_EXTRA_COLUMNS = {

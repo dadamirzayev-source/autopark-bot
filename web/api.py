@@ -10,7 +10,7 @@ from db import BOOKING_SELECT, debtors, execute, fetchall, fetchone, find_bookin
 from i18n import tr
 import carimg
 from notify import send_to_client
-from utils import (BOOKING_STATUS, CAR_STATUS, DEPOSIT_STATUS, DOC_FIELDS, METHOD, RATE_TYPE, TRANSMISSION,
+from utils import (BOOKING_STATUS, CAR_COLORS, CAR_STATUS, DEPOSIT_STATUS, DOC_FIELDS, METHOD, RATE_TYPE, TRANSMISSION,
                    doc_warnings, labels, lbl, now_str, rent_days, tariff_text, today, tomorrow)
 
 EXPENSE_CATEGORIES = {
@@ -245,6 +245,7 @@ def car_row(c: dict, lang: str) -> dict:
     image, generated = carimg.car_image(dict(c), lang)
     return {
         "image": image, "image_generated": generated,
+        "color": c["color"] or "", "color_text": lbl(CAR_COLORS, c["color"], lang) if c["color"] in CAR_COLORS else "",
         "id": c["id"], "name": c["name"], "plate": c["plate"], "price": c["price_per_day"],
         "price_month": c["price_per_month"] or 0, "negotiable": bool(c["price_negotiable"]),
         "deposit": c["deposit"], "status": c["status"], "status_text": tr(lang, "🗑 Удалена", "🗑 O'chirilgan") if c["status"] == "archived" else lbl(CAR_STATUS, c["status"], lang),
@@ -311,10 +312,13 @@ async def car_save(car_id: int | None, data: dict, lang: str = "ru") -> dict:
     trans = data.get("transmission") or None
     if trans and trans not in TRANSMISSION:
         raise ApiError(tr(lang, "Неверная коробка", "Noto'g'ri uzatmalar qutisi"))
-    values = [name, plate, price, price_month, negotiable, deposit, trans,
+    color = data.get("color") or None
+    if color and color not in CAR_COLORS:
+        raise ApiError(tr(lang, "Неверный цвет", "Noto'g'ri rang"))
+    values = [name, plate, price, price_month, negotiable, deposit, trans, color,
               str(data.get("description", "")).strip()[:500] or None]
     values += [_date(data.get(f), lbl(DOC_FIELDS, f, lang), lang, allow_none=True) for f in DOC_FIELDS]
-    cols = ["name", "plate", "price_per_day", "price_per_month", "price_negotiable", "deposit", "transmission",
+    cols = ["name", "plate", "price_per_day", "price_per_month", "price_negotiable", "deposit", "transmission", "color",
             "description", *DOC_FIELDS]
     if car_id:
         if not await fetchone("SELECT id FROM cars WHERE id = ?", (car_id,)):
@@ -560,7 +564,8 @@ async def expense_delete(expense_id: int, lang: str = "ru") -> dict:
 async def meta(lang: str = "ru") -> dict:
     cars_ = await fetchall("SELECT * FROM cars WHERE status != 'archived' ORDER BY name")
     return {"categories": labels(EXPENSE_CATEGORIES, lang), "fuel_levels": labels(FUEL_LEVELS, lang),
-            "transmission": labels(TRANSMISSION, lang), "car_status": labels(CAR_STATUS, lang),
+            "transmission": labels(TRANSMISSION, lang),
+            "colors": {k: {"name": v[lang] if lang in v else v["ru"], "hex": v["hex"]} for k, v in CAR_COLORS.items()}, "car_status": labels(CAR_STATUS, lang),
             "doc_fields": labels(DOC_FIELDS, lang), "rate_types": labels(RATE_TYPE, lang), "today": today().isoformat(),
             "cars": [{"id": c["id"], "name": c["name"], "plate": c["plate"], "price": c["price_per_day"],
                       "price_month": c["price_per_month"] or 0, "negotiable": bool(c["price_negotiable"]),

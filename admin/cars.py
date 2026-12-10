@@ -13,7 +13,7 @@ import services
 from config import FILES_DIR
 from db import execute, fetchall, fetchone
 from i18n import both, tr
-from utils import (CAR_STATUS, DOC_FIELDS, TRANSMISSION, car_prices_text, cut, d, doc_warnings, lbl, money,
+from utils import (CAR_COLORS, CAR_STATUS, DOC_FIELDS, TRANSMISSION, car_prices_text, cut, d, doc_warnings, lbl, money,
                    now_str, parse_amount, parse_date)
 
 from .keyboards import BTN_CARS, MENU_TEXTS, BookingCB, CarCB, cancel_kb
@@ -26,6 +26,7 @@ TEXT_INPUT = F.text & ~F.text.in_(MENU_TEXTS)
 class AddCar(StatesGroup):
     name = State()
     plate = State()
+    color = State()
     price = State()
     deposit = State()
 
@@ -98,6 +99,8 @@ async def car_card(car_id: int, lang: str):
     has_photo = car["photo"] and os.path.exists(car["photo"])
     lines = [
         f"<b>🚗 {escape(car['name'])}</b> · {escape(car['plate'])}",
+        f"🎨 {tr(lang, 'Цвет', 'Rangi')}: " + (lbl(CAR_COLORS, car["color"], lang) if car["color"] in CAR_COLORS
+                                                else tr(lang, "не указан", "ko'rsatilmagan")),
         f"{tr(lang, 'Статус', 'Holati')}: " + (tr(lang, "🗑 Удалена", "🗑 O'chirilgan") if car["status"] == "archived"
                                                   else lbl(CAR_STATUS, car["status"], lang)),
         *car_prices_text(car, lang),
@@ -161,6 +164,7 @@ async def car_card(car_id: int, lang: str):
               callback_data=CarCB(action="nego", id=car_id))
     kb.button(text=tr(lang, "📷 Фото", "📷 Rasm"), callback_data=CarCB(action="photo", id=car_id))
     kb.button(text=tr(lang, "✏️ Описание", "✏️ Tavsif"), callback_data=CarCB(action="desc", id=car_id))
+    kb.button(text=tr(lang, "🎨 Цвет", "🎨 Rangi"), callback_data=CarCB(action="color", id=car_id))
     next_trans = "manual" if car["transmission"] == "auto" else "auto"
     kb.button(text=f"⚙️ → {lbl(TRANSMISSION, next_trans, lang)}",
               callback_data=CarCB(action="trans", id=car_id, value=next_trans))
@@ -169,7 +173,7 @@ async def car_card(car_id: int, lang: str):
                   callback_data=BookingCB(action="open", id=active["id"]))
     kb.button(text=tr(lang, "🗑 Удалить машину", "🗑 Mashinani o'chirish"), callback_data=CarCB(action="del", id=car_id),
               style="danger")
-    kb.adjust(*([1] * lead), 3, 3, 3, *([1] * (2 if active else 1)))
+    kb.adjust(*([1] * lead), 3, 3, 3, *([1] * (3 if active else 2)))
     return "\n".join(lines), kb.as_markup()
 
 
@@ -270,10 +274,32 @@ async def add_name(message: Message, state: FSMContext, lang: str):
                             "Davlat raqami? Masalan: <code>01 A 123 BC</code>"), reply_markup=cancel_kb(lang))
 
 
+def colors_kb(lang: str, car_id: int = 0):
+    kb = InlineKeyboardBuilder()
+    for code in CAR_COLORS:
+        kb.button(text=lbl(CAR_COLORS, code, lang), callback_data=CarCB(action="setcolor", id=car_id, value=code))
+    if not car_id:
+        kb.button(text=tr(lang, "➡️ Пропустить", "➡️ O'tkazib yuborish"), callback_data=CarCB(action="setcolor", value="-"))
+    kb.adjust(3)
+    return kb.as_markup()
+
+
 @router.message(AddCar.plate, TEXT_INPUT)
 async def add_plate(message: Message, state: FSMContext, lang: str):
     await state.update_data(plate=message.text.strip().upper()[:20])
+    await state.set_state(AddCar.color)
+    await message.answer(tr(lang, "Цвет машины?", "Mashina rangi?"), reply_markup=colors_kb(lang))
+
+
+@router.callback_query(CarCB.filter(F.action == "setcolor"), AddCar.color)
+async def add_color(call: CallbackQuery, callback_data: CarCB, state: FSMContext, lang: str):
+    color = callback_data.value if callback_data.value in CAR_COLORS else None
+    await state.update_data(color=color)
     await state.set_state(AddCar.price)
+    with suppress(TelegramBadRequest):
+        await call.message.edit_text(tr(lang, "Цвет: ", "Rangi: ") + (lbl(CAR_COLORS, color, lang) if color else "—"))
+    await call.answer()
+    message = call.message
     await message.answer(tr(lang, "Цена за сутки ($)? Например: <code>35</code>\n"
                                   "Если посуточно не сдаёте — напишите <code>0</code>. Цену за месяц и договорную "
                                   "включите потом в карточке машины.",
@@ -302,8 +328,8 @@ async def add_deposit(message: Message, state: FSMContext, lang: str):
                                        "Summani raqam bilan yoki <code>0</code> kiriting"))
     data = await state.get_data()
     car_id = await execute(
-        "INSERT INTO cars (name, plate, price_per_day, deposit, status, created_at) VALUES (?, ?, ?, ?, 'free', ?)",
-        (data["name"], data["plate"], data["price"], deposit, now_str()))
+        "INSERT INTO cars (name, plate, color, price_per_day, deposit, status, created_at) VALUES (?, ?, ?, ?, ?, 'free', ?)",
+        (data["name"], data["plate"], data.get("color"), data["price"], deposit, now_str()))
     await state.clear()
     text, kb = await car_card(car_id, lang)
     await message.answer(
@@ -314,7 +340,23 @@ async def add_deposit(message: Message, state: FSMContext, lang: str):
         reply_markup=kb)
 
 
-# ---------- Коробка, фото, описание ----------
+# ---------- Цвет, коробка, фото, описание ----------
+@router.callback_query(CarCB.filter(F.action == "color"))
+async def color_menu(call: CallbackQuery, callback_data: CarCB, lang: str):
+    await call.message.answer(tr(lang, "Выберите цвет машины:", "Mashina rangini tanlang:"),
+                              reply_markup=colors_kb(lang, callback_data.id))
+    await call.answer()
+
+
+@router.callback_query(CarCB.filter(F.action == "setcolor"))
+async def set_color(call: CallbackQuery, callback_data: CarCB, lang: str):
+    if callback_data.value not in CAR_COLORS or not callback_data.id:
+        return await call.answer()
+    await execute("UPDATE cars SET color = ? WHERE id = ?", (callback_data.value, callback_data.id))
+    text, kb = await car_card(callback_data.id, lang)
+    with suppress(TelegramBadRequest):
+        await call.message.edit_text(text, reply_markup=kb)
+    await call.answer(f"🎨 {lbl(CAR_COLORS, callback_data.value, lang)}")
 @router.callback_query(CarCB.filter(F.action == "trans"))
 async def set_transmission(call: CallbackQuery, callback_data: CarCB, lang: str):
     if callback_data.value not in TRANSMISSION:

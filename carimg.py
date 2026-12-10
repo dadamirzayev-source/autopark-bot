@@ -48,6 +48,11 @@ def _font(size: int, bold: bool = True) -> ImageFont.FreeTypeFont:
 
 
 def body_color(car: dict) -> tuple[int, int, int]:
+    from utils import CAR_COLORS
+    code = car.get("color")
+    if code in CAR_COLORS:
+        h = CAR_COLORS[code]["hex"].lstrip("#")
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
     text = f" {car.get('name') or ''} {car.get('description') or ''} ".lower()
     for words, rgb in COLORS:
         if any(w in text for w in words):
@@ -216,7 +221,8 @@ def render(car: dict, lang: str = "uz") -> Image.Image:
 
 def _key(car: dict, lang: str) -> str:
     fields = [VERSION, lang] + [str(car.get(k) or "") for k in
-                                ("name", "description", "plate", "transmission", "price_per_day", "price_per_month")]
+                                ("name", "description", "plate", "transmission", "price_per_day", "price_per_month",
+                                 "color")]
     return hashlib.sha1("|".join(fields).encode()).hexdigest()[:12]
 
 

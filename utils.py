@@ -30,6 +30,23 @@ METHOD = {"cash": {"ru": "наличные", "uz": "naqd"}, "card": {"ru": "ка
 
 TRANSMISSION = {"auto": {"ru": "автомат", "uz": "avtomat"}, "manual": {"ru": "механика", "uz": "mexanika"}}
 
+# Цвет машины: подпись и цвет для картинки-иллюстрации
+CAR_COLORS = {
+    "white": {"ru": "белый", "uz": "oq", "hex": "#eef1f5"},
+    "black": {"ru": "чёрный", "uz": "qora", "hex": "#22262e"},
+    "silver": {"ru": "серебристый", "uz": "kumush", "hex": "#b0b8c2"},
+    "grey": {"ru": "серый", "uz": "kulrang", "hex": "#808894"},
+    "red": {"ru": "красный", "uz": "qizil", "hex": "#be2028"},
+    "cherry": {"ru": "вишнёвый", "uz": "olcha rang", "hex": "#7a1426"},
+    "blue": {"ru": "синий", "uz": "ko'k", "hex": "#1e5ac8"},
+    "lightblue": {"ru": "голубой", "uz": "havorang", "hex": "#5fa8e6"},
+    "green": {"ru": "зелёный", "uz": "yashil", "hex": "#287d46"},
+    "yellow": {"ru": "жёлтый", "uz": "sariq", "hex": "#f0b40a"},
+    "orange": {"ru": "оранжевый", "uz": "to'q sariq", "hex": "#eb6e14"},
+    "beige": {"ru": "бежевый", "uz": "bej", "hex": "#cdb48c"},
+    "brown": {"ru": "коричневый", "uz": "jigarrang", "hex": "#7d553a"},
+}
+
 RATE_TYPE = {
     "day": {"ru": "посуточно", "uz": "kunlik"},
     "month": {"ru": "помесячно", "uz": "oylik"},
