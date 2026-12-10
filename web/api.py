@@ -7,6 +7,7 @@ from html import escape
 import services
 from db import BOOKING_SELECT, debtors, execute, fetchall, fetchone, find_bookings, get_booking
 from i18n import tr
+import carimg
 from notify import send_to_client
 from utils import (BOOKING_STATUS, CAR_STATUS, DEPOSIT_STATUS, DOC_FIELDS, METHOD, RATE_TYPE, TRANSMISSION,
                    doc_warnings, labels, lbl, now_str, rent_days, tariff_text, today, tomorrow)
@@ -240,7 +241,9 @@ async def dashboard(lang: str = "ru") -> dict:
 
 # ---------- Машины ----------
 def car_row(c: dict, lang: str) -> dict:
+    image, generated = carimg.car_image(dict(c), lang)
     return {
+        "image": image, "image_generated": generated,
         "id": c["id"], "name": c["name"], "plate": c["plate"], "price": c["price_per_day"],
         "price_month": c["price_per_month"] or 0, "negotiable": bool(c["price_negotiable"]),
         "deposit": c["deposit"], "status": c["status"], "status_text": tr(lang, "🗑 Удалена", "🗑 O'chirilgan") if c["status"] == "archived" else lbl(CAR_STATUS, c["status"], lang),

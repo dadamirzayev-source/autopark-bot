@@ -7,6 +7,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+import carimg
 from db import fetchall, fetchone
 from i18n import both, tr
 from utils import TRANSMISSION, car_prices_text, cut, d, lbl, money, today
@@ -95,8 +96,9 @@ async def open_car(call: CallbackQuery, callback_data: CarViewCB, lang: str):
     kb.adjust(1)
 
     text = "\n".join(lines)
-    if car["photo"] and os.path.exists(car["photo"]):
-        await call.message.answer_photo(FSInputFile(car["photo"]), caption=text, reply_markup=kb.as_markup())
+    image, _ = carimg.car_image(dict(car), lang)
+    if image and len(text) <= 1024:
+        await call.message.answer_photo(FSInputFile(image), caption=text, reply_markup=kb.as_markup())
     else:
         await call.message.answer(text, reply_markup=kb.as_markup())
     await call.answer()

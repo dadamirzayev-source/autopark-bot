@@ -634,7 +634,7 @@ RENDER.cars = async () => {
       `<button class="chip ${k === carFilter ? "on" : ""}" data-f="${k}">${t} · ${n}</button>`).join("")}</div></div>` +
     (x.items.length ? `<div class="list">${x.items.map(c => `
     <div class="item" data-car="${c.id}">
-      ${c.photo ? `<img class="thumb" src="${fileUrl(c.photo)}&v=${Date.now() % 1e6}" alt="">` : `<div class="thumb">${ICON.car}</div>`}
+      ${c.image ? `<img class="thumb" src="${fileUrl(c.image)}" alt="">` : `<div class="thumb">${ICON.car}</div>`}
       <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${sub(c)}</div></div>
       <div class="r">${c.rent && c.rent.overdue ? `<span class="tag t-red">⏰ ${T("Просрочка", "Kechikkan")}</span>` : carStatusTag(c)}</div></div>`).join("")}</div>`
     : `<div class="empty">${empty}</div>`);
@@ -1190,8 +1190,9 @@ async function openCar(id) {
 
 function renderCar(body, c) {
   body.innerHTML = `
-    <label style="display:block;cursor:pointer">${c.photo ? `<img class="photo" src="${fileUrl(c.photo)}&v=${Date.now()}" alt="">`
+    <label style="display:block;cursor:pointer;position:relative">${c.image ? `<img class="photo" src="${fileUrl(c.image)}${c.image_generated ? "" : "&v=" + Date.now()}" alt="">`
       : `<div class="photo-ph">${ICON.camera}${T("Добавить фото", "Rasm qo'shish")}</div>`}
+      ${c.image_generated && c.image ? `<span class="chip" style="position:absolute;right:10px;top:10px;background:#fff">📷 ${T("Загрузить настоящее фото", "Haqiqiy rasm yuklash")}</span>` : ""}
       <input type="file" accept="image/*" id="cph" class="hidden"></label>
     <div class="card" style="margin-top:12px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h3 style="margin:0">${esc(c.name)}</h3>${carStatusTag(c)}</div>
