@@ -379,7 +379,20 @@ const money = n => (Number(n) < 0 ? "−" : "") + "$" + num(Math.abs(Number(n) |
 const d = iso => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : "—";
 const dm = iso => iso ? iso.slice(8, 10) + "." + iso.slice(5, 7) : "";
 const daysW = () => T("сут.", "kun");
-const fileUrl = p => "/api/file?p=" + encodeURIComponent(p);
+const fileUrl = (p, v, w) => "/api/file?p=" + encodeURIComponent(p) + (v ? "&v=" + v : "") + (w ? "&w=" + w : "");
+/* Данные экранов храним в телефоне: показываем сразу, а свежие цифры тихо догружаем с сервера */
+async function cachedApi(path, show) {
+  const tab = currentTab, guard = async (x, old) => { if (currentTab === tab) await show(x, old); };
+  const key = "c:" + (LANG || "ru") + ":" + path;
+  let old = null;
+  try { old = localStorage.getItem(key); } catch (e) {}
+  if (old) { try { await guard(JSON.parse(old), true); } catch (e) { old = null; } }
+  const fresh = await api(path);
+  const s = JSON.stringify(fresh);
+  try { localStorage.setItem(key, s); } catch (e) {}
+  if (s !== old) await guard(fresh, false);
+  return fresh;
+}
 let META = null;
 
 class AuthError extends Error {}
@@ -477,6 +490,7 @@ function showLangPicker(after) {
 /* ============ вход ============ */
 let pollTimer;
 async function showLogin(state = "none") {
+  try { Object.keys(localStorage).filter(k => k.startsWith("c:")).forEach(k => localStorage.removeItem(k)); } catch (e) {}
   $("#login").classList.remove("pinscr");
   $("#app").classList.add("hidden");
   $("#sheets").innerHTML = "";
@@ -569,6 +583,7 @@ function refreshTab() { if (!$("#app").classList.contains("hidden")) RENDER[curr
 function setBadge(n) { const b = $("#badge"); b.textContent = n; b.classList.toggle("hidden", !n); }
 
 function fab(text, fn) {
+  document.querySelectorAll(".fab").forEach(f => f.remove());
   const b = document.createElement("button");
   b.className = "fab"; b.textContent = text; b.onclick = fn;
   document.body.appendChild(b);
@@ -581,7 +596,7 @@ function showcaseHtml(cars) {
   const n = cars.length;
   return `<div class="show"><div class="track">${cars.map((c, i) => `
       <div class="slide ${c.real ? "real" : ""}" data-car="${c.id}">
-        ${c.image ? `<img src="${fileUrl(c.image)}" alt="" loading="${i ? "lazy" : "eager"}">` : ""}
+        ${c.image ? `<img src="${fileUrl(c.image, c.image_v, 960)}" alt="" loading="${i ? "lazy" : "eager"}">` : ""}
         <div class="cap"><small>${T("Мой автопарк", "Mening avtoparkim")} · ${i + 1}/${n}</small>
           <b>${esc(c.name)}</b><span>${esc(c.plate)}${c.color_text ? " · " + esc(c.color_text) : ""}</span>
           <i>${esc(noIcon(c.status_text))}</i></div></div>`).join("")}</div>
@@ -604,8 +619,8 @@ function bindShowcase(root) {
   }, 5000);
 }
 
-RENDER.today = async () => {
-  const x = await api("/api/dashboard");
+RENDER.today = () => cachedApi("/api/dashboard", drawToday);
+async function drawToday(x) {
   setBadge(x.pending);
   const items = arr => `<div class="list-in">${arr.map(b => bookingItem(b)).join("")}</div>`;
   const sect = (cls, icon, title, sub, n, list, emptyIcon, emptyText, go) => `
@@ -647,7 +662,7 @@ RENDER.today = async () => {
   $("#main").querySelectorAll("[data-fleet]").forEach(t => t.onclick = () => { carFilter = t.dataset.fleet; showTab("cars"); });
   bindShowcase($("#main"));
   $("#openSettings").onclick = () => openSettings();
-};
+}
 
 /* ---------- Брони ---------- */
 let bookingView = "new";
@@ -668,8 +683,8 @@ RENDER.bookings = async () => {
 
 /* ---------- Машины ---------- */
 let carFilter = "";
-RENDER.cars = async () => {
-  const x = await api("/api/cars?status=" + carFilter);
+RENDER.cars = () => cachedApi("/api/cars?status=" + carFilter, drawCars);
+async function drawCars(x) {
   const total = x.counts.free + x.counts.rented + x.counts.repair;
   const chips = [["", T("Все", "Hammasi"), total], ["free", T("Свободны", "Bo'sh"), x.counts.free],
                  ["rented", T("В аренде", "Ijarada"), x.counts.rented], ["repair", T("Ремонт", "Ta'mirda"), x.counts.repair]];
@@ -683,14 +698,14 @@ RENDER.cars = async () => {
       `<button class="chip ${k === carFilter ? "on" : ""}" data-f="${k}">${t} · ${n}</button>`).join("")}</div></div>` +
     (x.items.length ? `<div class="list">${x.items.map(c => `
     <div class="item" data-car="${c.id}">
-      ${c.image ? `<img class="thumb" src="${fileUrl(c.image)}" alt="">` : `<div class="thumb">${ICON.car}</div>`}
+      ${c.image ? `<img class="thumb" src="${fileUrl(c.image, c.image_v, 240)}" alt="" loading="lazy">` : `<div class="thumb">${ICON.car}</div>`}
       <div class="main"><div class="t">${esc(c.name)}</div><div class="s">${sub(c)}</div></div>
       <div class="r">${c.rent && c.rent.overdue ? `<span class="tag t-red">⏰ ${T("Просрочка", "Kechikkan")}</span>` : carStatusTag(c)}</div></div>`).join("")}</div>`
     : `<div class="empty">${empty}</div>`);
   $("#main .chips").onclick = e => { const ch = e.target.closest(".chip"); if (ch) { carFilter = ch.dataset.f; showTab("cars"); } };
   const on = $("#main .chip.on"); if (on) on.scrollIntoView({inline: "center", block: "nearest"});
   fab(T("+ Машина", "+ Mashina"), () => carForm(null));
-};
+}
 
 /* ---------- Финансы ---------- */
 let finPeriod = "month";
@@ -1239,7 +1254,7 @@ async function openCar(id) {
 
 function renderCar(body, c) {
   body.innerHTML = `
-    <label style="display:block;cursor:pointer;position:relative">${c.image ? `<img class="photo" src="${fileUrl(c.image)}${c.image_generated ? "" : "&v=" + Date.now()}" alt="">`
+    <label style="display:block;cursor:pointer;position:relative">${c.image ? `<img class="photo" src="${fileUrl(c.image, c.image_v, 960)}" alt="">`
       : `<div class="photo-ph">${ICON.camera}${T("Добавить фото", "Rasm qo'shish")}</div>`}
       ${c.image_generated && c.image ? `<span class="chip" style="position:absolute;right:10px;top:10px;background:#fff">📷 ${T("Загрузить настоящее фото", "Haqiqiy rasm yuklash")}</span>` : ""}
       <input type="file" accept="image/*" id="cph" class="hidden"></label>
@@ -1315,7 +1330,7 @@ function carForm(c, parentBody) {
     insurance_until: "", inspection_until: "", service_until: ""};
   const body = openSheet(c ? T("Изменить машину", "Mashinani o'zgartirish") : T("Новая машина", "Yangi mashina"), `
     <div class="f"><span style="display:block;margin-bottom:6px;color:var(--muted);font-weight:600">${T("Фото", "Rasm")}</span>
-      <div id="fphv">${c && c.image ? `<img class="photo" src="${fileUrl(c.image)}" alt="">` : `<div class="photo-ph">${ICON.camera}${T("Фото пока нет", "Rasm hali yo'q")}</div>`}</div>
+      <div id="fphv">${c && c.image ? `<img class="photo" src="${fileUrl(c.image, c.image_v, 960)}" alt="">` : `<div class="photo-ph">${ICON.camera}${T("Фото пока нет", "Rasm hali yo'q")}</div>`}</div>
       <div class="btns2" style="margin-top:8px">
         <label class="btn" style="margin:0;cursor:pointer">📷 ${c && !c.image_generated ? T("Заменить фото", "Rasmni almashtirish") : T("Добавить фото", "Rasm qo'shish")}
           <input type="file" accept="image/*" id="fph" class="hidden"></label>

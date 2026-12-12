@@ -229,6 +229,7 @@ async def showcase(lang: str = "ru") -> list[dict]:
         except Exception:
             image = ""
         out.append({"id": c["id"], "name": c["name"], "plate": c["plate"], "image": image, "real": real,
+                    "image_v": carimg.version(image) if image else 0,
                     "status": c["status"], "status_text": lbl(CAR_STATUS, c["status"], lang),
                     "color_text": lbl(CAR_COLORS, c["color"], lang) if c["color"] in CAR_COLORS else ""})
     return out
@@ -263,7 +264,7 @@ async def dashboard(lang: str = "ru") -> dict:
 def car_row(c: dict, lang: str) -> dict:
     image, generated = carimg.car_image(dict(c), lang)
     return {
-        "image": image, "image_generated": generated,
+        "image": image, "image_generated": generated, "image_v": carimg.version(image) if image else 0,
         "color": c["color"] or "", "color_text": lbl(CAR_COLORS, c["color"], lang) if c["color"] in CAR_COLORS else "",
         "id": c["id"], "name": c["name"], "plate": c["plate"], "price": c["price_per_day"],
         "price_month": c["price_per_month"] or 0, "negotiable": bool(c["price_negotiable"]),

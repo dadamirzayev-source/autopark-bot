@@ -4,6 +4,7 @@ aiohttp устанавливается вместе с aiogram, отдельно
 Вход: устройство просит доступ → Шавкат нажимает «✅ Разрешить» в Telegram.
 """
 import asyncio
+import hashlib
 import io
 import json
 import logging
@@ -62,7 +63,9 @@ def _lang(req: web.Request) -> str:
 
 
 def _json(data, status=200):
-    return web.json_response(data, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
+    resp = web.json_response(data, status=status, dumps=lambda o: json.dumps(o, ensure_ascii=False))
+    resp.enable_compression()  # gzip: в 5–8 раз меньше трафика
+    return resp
 
 
 async def _session(req: web.Request) -> dict | None:
@@ -328,7 +331,15 @@ class Panel:
         full = self._safe_file(req.query.get("p"))
         if not full:
             raise web.HTTPNotFound()
-        return web.FileResponse(full, headers={"Cache-Control": "private, max-age=86400"})
+        try:
+            w = int(req.query.get("w") or 0)
+        except ValueError:
+            w = 0
+        if w in carimg.THUMB_SIZES:
+            full = await asyncio.to_thread(carimg.thumb, full, w)
+        # адрес с версией (v=) не меняется, пока файл тот же — телефон хранит картинку у себя и не качает снова
+        cache = "private, max-age=31536000, immutable" if req.query.get("v") else "private, max-age=86400"
+        return web.FileResponse(full, headers={"Cache-Control": cache})
 
     async def client_find(self, req):
         return _json(await api.client_find(req.query.get("phone", ""), _lang(req)))
@@ -454,7 +465,21 @@ class Panel:
 
     # ---------- страницы ----------
     async def index(self, req):
-        return web.FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
+        # Страница приложения: сжимаем и отвечаем «не изменилась» (304), если у телефона уже есть эта версия
+        path = os.path.join(STATIC, "index.html")
+        mtime = os.stat(path).st_mtime_ns
+        cached = getattr(self, "_index", None)
+        if not cached or cached[0] != mtime:
+            with open(path, "rb") as f:
+                body = f.read()
+            cached = self._index = (mtime, body, '"' + hashlib.sha1(body).hexdigest()[:16] + '"')
+        _, body, etag = cached
+        headers = {"Cache-Control": "no-cache", "ETag": etag}
+        if req.headers.get("If-None-Match") == etag:
+            return web.Response(status=304, headers=headers)
+        resp = web.Response(body=body, content_type="text/html", charset="utf-8", headers=headers)
+        resp.enable_compression()
+        return resp
 
     def app(self) -> web.Application:
         app = web.Application(middlewares=[self.auth_mw], client_max_size=60 * 1024 * 1024)

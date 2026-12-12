@@ -284,6 +284,37 @@ def light_photo(path: str) -> str:
         return path
 
 
+THUMB_SIZES = (240, 480, 960)
+
+
+def thumb(path: str, width: int) -> str:
+    """Уменьшенная копия для приложения: список машин, витрина. Хранится, пока файл не изменится."""
+    try:
+        st = os.stat(path)
+        os.makedirs(GEN_DIR, exist_ok=True)
+        out = os.path.join(GEN_DIR, f"th{width}_{hashlib.sha1(f'{path}|{st.st_mtime_ns}'.encode()).hexdigest()[:12]}.jpg")
+        if not os.path.exists(out):
+            from PIL import ImageOps
+            with Image.open(path) as im:
+                im = ImageOps.exif_transpose(im)
+                if im.width <= width:
+                    return path
+                im.thumbnail((width, width * 2), Image.LANCZOS)
+                im.convert("RGB").save(out, "JPEG", quality=80, optimize=True, progressive=True)
+        return out
+    except Exception:
+        logging.exception("Не удалось сделать миниатюру %s", path)
+        return path
+
+
+def version(path: str) -> int:
+    """Версия файла для адреса картинки: меняется, когда файл заменили."""
+    try:
+        return int(os.stat(path).st_mtime)
+    except OSError:
+        return 0
+
+
 def car_image(car: dict, lang: str = "uz") -> tuple[str, bool]:
     """(путь к картинке, сгенерирована ли она). Настоящее фото — в приоритете."""
     if car.get("photo") and os.path.exists(car["photo"]):
