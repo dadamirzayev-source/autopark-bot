@@ -144,6 +144,8 @@ CAR_EXTRA_COLUMNS = {
     "price_per_month": "INTEGER NOT NULL DEFAULT 0",   # 0 — помесячной аренды нет
     "price_negotiable": "INTEGER NOT NULL DEFAULT 0",  # 1 — можно по договорной цене
     "color": "TEXT",          # код из utils.CAR_COLORS
+    "tg_file_id": "TEXT",     # картинка уже загружена в Telegram — шлём по id, мгновенно
+    "tg_file_key": "TEXT",    # для какой картинки этот id (путь + время изменения)
 }
 
 CLIENT_EXTRA_COLUMNS = {

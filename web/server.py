@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 
 from aiohttp import web
 
+import carimg
 from config import ADMIN_IDS, FILES_DIR, PANEL_HOST, PANEL_PORT, PANEL_URL, TZ
 from db import execute, fetchone
 from i18n import tr
@@ -425,6 +426,7 @@ class Panel:
         if not photos:
             raise ApiError(tr(_lang(req), "Выберите фото", "Rasmni tanlang"))
         path = await self._save("cars", f"{cid}.jpg", photos[0])
+        await asyncio.to_thread(carimg.shrink_photo, path)
         return _json(await api.car_photo(cid, path, _lang(req)))
 
     async def clients(self, req):

@@ -245,10 +245,49 @@ def generated_path(car: dict, lang: str = "uz", bare: bool = False) -> str:
     return path
 
 
+MAX_SIDE, QUALITY = 1280, 82  # фото машин: достаточно для телефона, весит ~150–300 КБ
+
+
+def shrink_photo(path: str) -> None:
+    """Уменьшить загруженное фото на месте (с камеры телефона приходят 3–8 МБ)."""
+    from PIL import ImageOps
+    try:
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im)
+            big = max(im.size) > MAX_SIDE or os.path.getsize(path) > 400_000
+            if not big:
+                return
+            im.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
+            im.convert("RGB").save(path + ".tmp", "JPEG", quality=QUALITY, optimize=True, progressive=True)
+        os.replace(path + ".tmp", path)
+    except Exception:
+        logging.exception("Не удалось уменьшить фото %s", path)
+
+
+def light_photo(path: str) -> str:
+    """Лёгкая копия большого фото (для старых фото, загруженных до уменьшения)."""
+    try:
+        if os.path.getsize(path) <= 400_000:
+            return path
+        st = os.stat(path)
+        os.makedirs(GEN_DIR, exist_ok=True)
+        out = os.path.join(GEN_DIR, f"light_{hashlib.sha1(f'{path}|{st.st_mtime_ns}'.encode()).hexdigest()[:12]}.jpg")
+        if not os.path.exists(out):
+            from PIL import ImageOps
+            with Image.open(path) as im:
+                im = ImageOps.exif_transpose(im)
+                im.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
+                im.convert("RGB").save(out, "JPEG", quality=QUALITY, optimize=True, progressive=True)
+        return out
+    except Exception:
+        logging.exception("Не удалось сделать лёгкую копию %s", path)
+        return path
+
+
 def car_image(car: dict, lang: str = "uz") -> tuple[str, bool]:
     """(путь к картинке, сгенерирована ли она). Настоящее фото — в приоритете."""
     if car.get("photo") and os.path.exists(car["photo"]):
-        return car["photo"], False
+        return light_photo(car["photo"]), False
     try:
         return generated_path(car, lang), True
     except Exception:

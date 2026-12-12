@@ -3,12 +3,13 @@ from datetime import timedelta
 from html import escape
 
 from aiogram import F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, FSInputFile, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 import carimg
-from db import fetchall, fetchone
+from db import execute, fetchall, fetchone
 from i18n import both, tr
 from utils import CAR_COLORS, TRANSMISSION, car_prices_text, cut, d, lbl, money, today
 
@@ -100,7 +101,21 @@ async def open_car(call: CallbackQuery, callback_data: CarViewCB, lang: str):
     text = "\n".join(lines)
     image, _ = carimg.car_image(dict(car), lang)
     if image and len(text) <= 1024:
-        await call.message.answer_photo(FSInputFile(image), caption=text, reply_markup=kb.as_markup())
+        # Telegram запоминает загруженную картинку: со второго раза шлём по id — без повторной загрузки
+        try:
+            st = os.stat(image)
+            key = f"{image}|{st.st_mtime_ns}"
+        except OSError:
+            key = ""
+        if key and car["tg_file_id"] and car["tg_file_key"] == key:
+            try:
+                return await call.message.answer_photo(car["tg_file_id"], caption=text, reply_markup=kb.as_markup())
+            except TelegramBadRequest:
+                pass
+        sent = await call.message.answer_photo(FSInputFile(image), caption=text, reply_markup=kb.as_markup())
+        if key and sent.photo:
+            await execute("UPDATE cars SET tg_file_id = ?, tg_file_key = ? WHERE id = ?",
+                          (sent.photo[-1].file_id, key, car["id"]))
     else:
         await call.message.answer(text, reply_markup=kb.as_markup())
     await call.answer()

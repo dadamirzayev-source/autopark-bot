@@ -1,3 +1,4 @@
+import asyncio
 import os
 from contextlib import suppress
 from html import escape
@@ -9,6 +10,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+import carimg
 import services
 from config import FILES_DIR
 from db import execute, fetchall, fetchone
@@ -383,6 +385,7 @@ async def photo_save(message: Message, state: FSMContext, bot: Bot, lang: str):
     os.makedirs(os.path.join(FILES_DIR, "cars"), exist_ok=True)
     path = os.path.join(FILES_DIR, "cars", f"{data['car_id']}.jpg")
     await bot.download(message.photo[-1], destination=path)
+    await asyncio.to_thread(carimg.shrink_photo, path)
     await execute("UPDATE cars SET photo = ? WHERE id = ?", (path, data["car_id"]))
     await state.clear()
     text, kb = await car_card(data["car_id"], lang)
